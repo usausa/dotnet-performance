@@ -2,6 +2,7 @@
 
 - 2026-11-22 に B550H(Ryzen 9 5900X / Zen 3、x86-64-v3)で作成。K1〜K6 は、Smart の各ライブラリへ net11 の実測を当てはめた作業で測った、カタログにまだない知見
 - K7〜K17 は、同じ日に外部の資料 2 つ(TheCodeTraveler/AsyncAwaitBestPractices と、組織 ZeroAlloc-Net の約 30 リポジトリ)を確かめて出た候補。カタログの記述の誤りや抜けの疑いと、カタログにない形
+- K18・K19 は、2026-11-28 に D:\GitHub のライブラリの非同期の形を数えて足した、runtime-async を使う所・まだ使わない所の調査
 - **数字はすべて B550H の参考値か、相手の環境の値。** 相手の数字は環境も BDN の設定も違うので、仮説の出どころとしてだけ書く。基準環境(HX 370 / x86-64-v4)で測り直し、各項目の判定表で文言を決めてから反映する
 - 🗑️ 全部済んだらこの文書は消す
 
@@ -26,6 +27,8 @@
 - ⬜ K15 COL-02 の古い文言と、測っていない 2 つの形(int キー・FrozenSet)
 - ⬜ K16 測り方の落とし穴 4 つ(methodology)
 - ⬜ K17 `Enum.ToString` の割り当て(generated-code-patterns §6)
+- ⬜ K18 runtime-async を使う所・まだ使わない所(D:\GitHub のライブラリの非同期の形ごと)
+- ⬜ K19 runtime-async の前提と道具(iOS の CoreCLR・ReadyToRun・Native AOT・カバレッジ・動きが同じか)
 - 👤 利用者: この文書のコミットとプッシュ(HX 370 へ届けるため)。反映後のコミット
 
 ---
@@ -71,6 +74,8 @@
 | K15 | COL-02 の箇条の「2〜4 倍速い・15〜20 倍」が直下の表と合わない。int キーと FrozenSet は測っていない | COL-02 の箇条と表、R-08 | README COL-02・不採用の一覧・SG の表、rejected-patterns R-08 | ① | ○ |
 | K16 | 捕捉しないラムダの使い回しで登録数が減る・BDN の終了コード 0・in-process と out-of-process・Server GC | 落とし穴 3 と個別の事例だけ | methodology の §🧰 と落とし穴 | ① | ○ |
 | K17 | `Enum.ToString` の割り当ては箱の 24 B だけで、名前は使い回しの疑い | generated-code-patterns §6「`Enum.ToString` は文字列を作る」 | generated-code-patterns §6、README STK-05 | ①③ | △ |
+| K18 | D:\GitHub のライブラリの非同期の形ごとに、runtime-async の得と代金(呼ぶ側と呼ばれる側の組み合わせ)を測り、使うべき・まだ使うべきでない・変わらないを決める | D1 の「確保が消える」と「オプトイン」だけ | README ASY(ASY-09 の候補)・ASY-01・ASY-05・net11 の表、methodology D1、完了報告にライブラリごとの推奨 | ①③ | ◎ |
+| K19 | 有効にしてよいかの前提: iOS の CoreCLR・ReadyToRun・Native AOT・カバレッジ・`AsyncLocal` と例外の動き・変わらない形 | なし | K18 の節の理由、aot-compatibility | ①③ | ○ |
 
 ---
 
@@ -95,7 +100,7 @@
 ```
 dotnet-performance リポジトリで、docs/net11-feedback-plan.ja.md の手順に従って HX 370 側の作業を行なってください。
 
-背景: B550H(Zen 3)で、カタログに入れる候補が 17 件出ました。
+背景: B550H(Zen 3)で、カタログに入れる候補が 19 件出ました。
 - K1〜K6: Smart の各ライブラリに net11 の実測を当てはめた作業で測った知見(数字は B550H の参考値)
   (K1 引数なしの生成が実行の構成で入れ替わる、K2 引数なしの MethodInvoker、K3 GetInterfaces と型の形、
   K4 ICollection.CopyTo、K5 書き方の注意 2 つ、K6 型引数で引く Nullable.GetUnderlyingType)
@@ -103,6 +108,8 @@ dotnet-performance リポジトリで、docs/net11-feedback-plan.ja.md の手順
   (K7 runtime-async と Mono、K8 AOT の Regex と総称の is、K9 R-22 の対照、K10 デリゲートの逃避、
   K11 throw のインライン化、K12 型での振り分け、K13 逃避解析の範囲、K14 SuppressThrowing と非同期の包み、
   K15 COL-02 と FrozenSet、K16 測り方の落とし穴、K17 Enum.ToString)
+- K18・K19: runtime-async を使う所・まだ使わない所の調査。D:\GitHub のライブラリが使っている非同期の形(K18 の表の S1〜S13)ごとに測り、
+  前提(iOS の CoreCLR・ReadyToRun・Native AOT・カバレッジ・動きが同じか)も確かめる
 どれも基準環境で測り直し・確かめ直してから反映します。外部の数字はカタログに写しません。
 
 やること:
@@ -113,6 +120,8 @@ dotnet-performance リポジトリで、docs/net11-feedback-plan.ja.md の手順
 5. §✅完了条件を満たす
 6. 完了報告は項目ごとの「確定 / 修正 / 反証」から書く。K8 の総称の is が net11 でも返らないときは、
    dotnet/runtime に同じ issue があるかを添える(issue は立てない)
+7. K18・K19 の結果から、runtime-async を「使うべき・まだ使うべきでない・変わらない」の表を作り、
+   完了報告に K18 の表のライブラリごとの推奨を入れる
 
 ルール: コミットしない(usausa が行う)。AGENTS.md(警告 0、警告の抑止は聞く、改行コードを変えない)。
 ベンチの実行中は同じ機械でビルドや他の重い処理をしない。自分で起こしたプロセスは PID で止める。
@@ -745,9 +754,126 @@ dotnet-performance リポジトリで、docs/net11-feedback-plan.ja.md の手順
 
 ---
 
+## 🔬K18 runtime-async を使う所・まだ使わない所(◎)
+
+**確かめること:** D:\GitHub のライブラリが使っている非同期の形ごとに、runtime-async を有効にした得と代金を測る。K7・K19 の前提(誰の `lib/net11.0` がどの実行時で動くか、道具が対応しているか)と合わせて、「使うべき」「まだ使うべきでない」「使っても変わらない」の表を作る。
+
+**わかっていること**(2026-11-28、B550H で調べた)
+
+- [What's new in .NET 11 runtime](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime): `<Features>runtime-async=on</Features>` で有効になり、`EnablePreviewFeatures` は要らない。BCL は runtime-async で作られている。Native AOT と ReadyToRun に対応。Task を返す同期のメソッド(素通し)にも JIT が runtime-async 版を作る。`Task.FromResult` などは JIT が畳む。プールするビルダーのメソッドは対象から外れる
+- 仕様([runtime-async.md](https://github.com/dotnet/runtime/blob/release/11.0/docs/design/specs/runtime-async.md)): runtime-async になるのは Task・Task\<T\>・ValueTask・ValueTask\<T\> を返すメソッドだけ。async void・async iterator・独自の Task 型は従来の変換のまま。runtime-async のメソッドでは `localloc`(stackalloc)を禁じている(当面の制限)
+- [ASP.NET Core 11 のリリースノート](https://learn.microsoft.com/aspnet/core/release-notes/aspnetcore-11): 共有フレームワークだけの DLL を runtime-async で作り、NuGet でも出す DLL は WebAssembly の利用者を壊すので外した。例外のスタック・`ExecutionContext` と `AsyncLocal` の流れ・.NET 10 からの後退があれば報告を、とある。この機械の 11.0.0 でも、NuGet でも出す Channels・System.Text.Json・Pipelines は 0x2000 が 0(K7)
+- SDK 11.0.100 の targets と props に `UseRuntimeAsync`・`runtime-async` の記述はない(既定は off)
+- 実行時: Blazor WebAssembly と Avalonia の Browser は Mono。MAUI は、.NET 11 の iOS・Mac Catalyst の SDK(27.2)で `UseMonoRuntime` の既定が false、Android も既定は CoreCLR。ただし iOS の CoreCLR は JIT を使えない
+- 未解決の issue: Multicore JIT([dotnet/runtime#115097](https://github.com/dotnet/runtime/issues/115097))。Mono が読み込みの時点で断る修正(#138002)は 2026-11-28 時点で未マージ
+
+**D:\GitHub のライブラリの非同期の形**(2026-11-28 に数えた。本体だけで、テスト・Example・ベンチ・`_` と `__` で始まるフォルダー・実験の Work-Net と Work0 は除く。生成器が文字列で出すコードは入らない。35 リポジトリに Task・ValueTask を返す async のメソッドがある)
+
+| # | 形 | 主なライブラリ | 利用者の実行時 |
+| --- | --- | --- | --- |
+| S1 | Stream と `IAsyncDisposable` の上書きで、中のストリームへ渡す(`ReadAsync`・`WriteAsync`・`FlushAsync`・`DisposeAsync`) | Smart.Core、Smart.AspNetCore、ByteMapper | 汎用 |
+| S2 | Result の非同期の合成(`async ValueTask<Result<T>>` の `MapAsync`・`BindAsync`・`MatchAsync` をつなぐ) | Smart.Results | 汎用 |
+| S3 | 後片づけのある包み(`await using` と try/finally で接続とトランザクションを閉じる。`await using` は Smart.Data だけで 72) | Smart.Data、SqliteConfiguration、Data.Mapper、DataBridge | 汎用 |
+| S4 | ADO.NET の上書きで計測してから中へ渡す(`override async Task<int> ExecuteNonQueryAsync` など。`AsyncLocal` で計測の文脈を運ぶ) | MiniDataProfiler | 汎用 |
+| S5 | 1 値ごとの書き込みの素通し(`Task WriteAsync(value)` の 54 の多重定義から Npgsql へ。行 × 列の回数だけ呼ぶ) | NpgsqlBulkHelper | 汎用 |
+| S6 | HTTP の呼び出し(`ValueTask<IRestResponse<T>>` の素通しから async の本体へ。`ConfigureAwait(false)`) | Rester | 汎用(WebAssembly でも使う) |
+| S7 | UI の遷移と演出(`EffectAsync`・`EnterAsync`・`LeaveAsync`。`ConfigureAwait(true)` が 45、フレームを待つ) | Smart.Navigation | 本体は汎用、プロバイダーは Windows・WinUI・Avalonia |
+| S8 | バックグラウンドのループ(`ValueTask ExecuteAsync`・`TaskCompletionSource`・`WhenAll`) | JobScheduler、MicroHost、ReactiveHub | 汎用 |
+| S9 | ASP.NET Core の入出力(InputFormatter・OutputFormatter・ミドルウェア) | ByteMapper.AspNetCore、Smart.AspNetCore | サーバー(CoreCLR・Native AOT) |
+| S10 | Blazor の部品(ライフサイクルと JS の呼び出しの `ValueTask`) | Mussel の 4 つ、Components-Blazor | WebAssembly(Mono)とサーバー |
+| S11 | 利用者の入力を `TaskCompletionSource` で待つダイアログ | Components-Maui | MAUI |
+| S12 | 変わらない形: async void(UI のコマンドとビヘイビアで 11)・async iterator(7) | Smart.Maui・Windows・Avalonia・WinUI、Smart.Data ほか | — |
+| S13 | 生成器が出す非同期のコード(利用者のアセンブリに入るので、決めるのはアプリ) | Data.Accessor、Lambda と Functions の拡張 | アプリしだい |
+
+**仮の分類**(測る前。測った結果と K19 で直す)
+
+- まだ使うべきでない: `lib/net11.0` を出す汎用のライブラリ(S1〜S8 の大半。WebAssembly・Avalonia の Browser・Mono に切り替えた MAUI が使える)、Blazor の部品(S10)、MAUI の部品(S11。iOS の CoreCLR で動くと確かめるまで)、Avalonia のプロバイダー
+- 使える候補: 共有フレームワークの ASP.NET Core に依存するもの(S9)、Azure Functions の拡張、`net11.0-windows` の TFM(Smart.Windows・Smart.WinUI・Navigation の Windows と WinUI のプロバイダー。ただし非同期のメソッドは少ない)
+- アプリが決める: S13 と、CoreCLR・Native AOT だけで動くアプリ(サーバー・コンソール・WPF・WinUI)
+- 変わらない: S12
+
+**足すもの**
+
+- [ ] 呼ぶ側と呼ばれる側を別のアセンブリにして、4 つの組み合わせ(従来 → 従来・従来 → runtime-async・runtime-async → 従来・runtime-async → runtime-async)を 1 つのプロセスで測れる足場。同じソースを、runtime-async を off と on に固定した 2 つのプロジェクトで作る(名前空間は定数で分ける)。作り方を決めたら methodology の D1 の行に書く
+- [ ] 形のモデル。どれも同期完了と、末端に `Task.Yield` を 1 つ挟んで中断させる版の 2 つ
+  - S1: 包んだストリームの `ReadAsync` を 1,000 回(素通しと `await` の 2 形)
+  - S2: `MapAsync`・`BindAsync` を 5 段つなぐ
+  - S3: `await using` と try/finally の包み(K14 の素通しの形も並べる)
+  - S4: 計測して中へ渡す `ExecuteNonQueryAsync` の上書き(`AsyncLocal` を読む版も)
+  - S5: 素通しの `WriteAsync(value)` を 10,000 回 `await`
+  - S6: 素通し → async の本体(`ConfigureAwait(false)`)→ 中の ValueTask
+  - 鎖の深さ: 1・5・10 段(D1 の 2 段より深く)
+  - 例外: 5 段を通る `OperationCanceledException`
+- [ ] `Verify()`(どの組み合わせも同じ値・同じ例外)と両方の `Program.cs`。③は AotHarness から 2 つのプロジェクトを参照
+
+**測り方**
+
+- ① net11: 既定のままと、環境変数 `Features=runtime-async=on` の 2 回(D1 と同じ。BDN の子のビルドも runtime-async になる)。足場の 2 つのプロジェクトは csproj で off と on を固定する
+- ③: AotHarness で同じフィルター
+- 時間と割り当て。中断する版は 1 回あたりの割り当て(続きのオブジェクト)を見る。runtime-async の行ではコードサイズが取れない(D1 の注意)
+
+**判定表**
+
+| 観測(HX 370) | 解釈 | 文言 |
+| --- | --- | --- |
+| 同期完了で、全部 runtime-async が速く割り当ても少なく、従来 → runtime-async(ライブラリだけ有効)も遅くならない | ライブラリだけ有効にしても損はない | 「使える候補」の TFM では有効にしてよい |
+| 従来 → runtime-async が従来 → 従来より遅いか、割り当てが増える | 境目に代金がある | 「アプリが従来のままなら、ライブラリだけ有効にしても得がない」と代金 |
+| 中断する版で runtime-async の割り当てが少ない | 中断の多い深い鎖で得が大きい | 深い鎖・中断の多い形を「得が大きい形」に |
+| S6 のように差が見えない | 外の I/O が支配する形 | 「使う意味が薄い」 |
+| ③で得が消えるか損をする | AOT では得がない | AOT の欄に書く |
+| 例外の伝播が速い | D1 の 10 層 0.30 倍の追認 | 例外の多い流れを「得が大きい形」に |
+
+**反映先**
+
+- [ ] README ASY に「runtime-async を使う所・まだ使わない所」(新しい ID の候補 ASY-09。足す前に聞く)。表は「使うべき・まだ使うべきでない・変わらない」とその理由(実行時・道具・測った得)
+- [ ] README ASY-01・ASY-05 の「net11 での変化」と net11 の表の読み方(L4274)から、その節へつなぐ。「ライブラリは当面 `lib/net11.0` で有効にできないので、素通しと ValueTask の書き方は残す」(K7 と一緒に)
+- [ ] docs/benchmark-methodology の D1 の行(L344)に足場の作り方
+- [ ] results に新しいファイル(例: ASY-09-RuntimeAsyncAdoption.md)
+- [ ] 完了報告に、上の表のライブラリごとの推奨(使う・まだ使わない・アプリが決める・変わらない)
+
+---
+
+## 🔬K19 runtime-async の前提と道具(○)
+
+**確かめること:** K18 の「使える候補」で有効にしてよいかを決める前提。どれも機械によらない。
+
+1. iOS・Mac Catalyst の CoreCLR(.NET 11 の既定)で runtime-async のメソッドが動くか。JIT を使えないので、事前コンパイルとインタープリターが runtime-async を扱えるか
+2. ReadyToRun: `PublishReadyToRun=true` で発行したアプリで、runtime-async のメソッドが前もって作られるか(起動直後の `JitInfo.GetCompiledMethodCount()` を off と on で比べる)
+3. Native AOT: runtime-async のライブラリを使うアプリが動くか(K7 の③と同じ足場)と、exe の大きさ(off・on)
+4. カバレッジ: Smart の各リポジトリの `CodeCoverage.runsettings`(Microsoft.Testing.Extensions.CodeCoverage、cobertura)で、runtime-async のメソッドの行が数えられるか
+5. 動きが off と on で同じか: `AsyncLocal` の値の流れ(呼び先で書いた値が呼び元に戻らない、await をまたいで残る。MiniDataProfiler の `OpenTelemetryListener` の形)、`SynchronizationContext` への戻り(既定と `ConfigureAwait(true)` で戻り、`false` で戻らない)、例外(同期で投げても Task に入る、`ex.StackTrace` が同じ)
+6. 変わらない形: async void・async iterator・`PoolingAsyncValueTaskMethodBuilder` のメソッドに 0x2000 が付かないこと。stackalloc を使う async のメソッドが、従来の形で作られるかエラーになるか
+7. 公式の文書の止め方 `<UseRuntimeAsync>false</UseRuntimeAsync>` が SDK 11.0.100 で効くか(SDK の targets には記述がない)
+
+**足すもの(一時。コミットしない)**
+
+- [ ] K7 の一時のライブラリとアプリに、5・6・7 の確かめ(off と on の結果を並べて出す)
+- [ ] 2: K1 の見分け方と同じコンソールを `PublishReadyToRun=true` で発行
+- [ ] 4: 一時のテストのプロジェクトで、runtime-async のライブラリのカバレッジを取る
+
+**判定表**
+
+| 観測 | 解釈 | 文言 |
+| --- | --- | --- |
+| 1 を確かめられない(Mac がない) | 分からない | MAUI の部品は「まだ使うべきでない」のまま(理由: iOS の CoreCLR を確かめていない) |
+| 2 で on の方が起動時の JIT が多い | R2R で前もって作られない | 「ReadyToRun で発行するアプリは起動を測ってから」 |
+| 3 で動かない | AOT は対象外 | K7 と一緒に書く |
+| 4 で行が数えられない | 道具が追いついていない | 「カバレッジを取るテストの対象では有効にしない」 |
+| 5 が off と on で同じ | 動きは同じ | 「同じだった」と 1 文 |
+| 5 が違う | 動きが変わる | 「まだ使うべきでない」に違いを書き、dotnet/runtime と aspnetcore の issue を探して報告に書く |
+| 6 で 0x2000 が付かない | 変わらない形 | 「async void・iterator・プールするビルダーは有効にしても変わらない」 |
+| 7 が効かない | 止め方は `Features` を外すだけ | 文書の止め方を書かない |
+
+**反映先**
+
+- [ ] K18 の節の「まだ使うべきでない」「変わらない」の理由
+- [ ] docs/aot-compatibility(3 で動かないとき)
+
+---
+
 ## ✅完了条件
 
-- [ ] K1〜K17 が ✅ か 🚫
+- [ ] K1〜K19 が ✅ か 🚫
 - [ ] README.ja.md と README.md、docs の ja と en の行数と `#` 見出しの行番号が一致
 - [ ] 変えたファイルは CRLF のまま
 - [ ] `dotnet build dotnet-performance.slnx -c Release` で警告 0
@@ -769,3 +895,4 @@ dotnet-performance リポジトリで、docs/net11-feedback-plan.ja.md の手順
 | --- | --- |
 | 2026-11-22 | B550H で作成(Smart の net11 の適用の作業の文書は同じ日に削除) |
 | 2026-11-22 | K7〜K17 を足した(AsyncAwaitBestPractices・ZeroAlloc-Net の確認。見送った候補は記憶 dotnet-performance-feedback-plan に) |
+| 2026-11-28 | K18・K19 を足した(D:\GitHub のライブラリの非同期の形を数えた) |
