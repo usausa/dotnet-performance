@@ -31,7 +31,9 @@
   `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` and one using stackalloc before an await
   do get it and return the same values. `<UseRuntimeAsync>false</UseRuntimeAsync>` leaves 0x2000 on all 11 methods
 - Not checked: iOS / Mac Catalyst CoreCLR (no Mac)
-- Open report: Tier0 code losing a live local across an await on 11.0.0 win-x64 (https://github.com/dotnet/runtime/issues/137356, milestone 12.0.0)
+- Open report: Tier0 code losing a live local across an await on 11.0.0 (https://github.com/dotnet/runtime/issues/137356, milestone 12.0.0). It depends
+  on call order; `DOTNET_TieredCompilation=0`, `DOTNET_TC_QuickJit=0` or turning runtime-async off avoid it,
+  ReadyToRun does not
 - Run in AotHarness with `--runtimes nativeaot11.0 --job medium`; the `MediumRun-.NET 11.0` rows are the JIT
 
 ### Summary (mean, ratio against OffToOff, allocated)

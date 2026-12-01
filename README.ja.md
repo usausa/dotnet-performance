@@ -3900,7 +3900,7 @@ if (delay.IsCanceled)
 
 | 区分 | 対象 | 理由 |
 |---|---|---|
-| 使うべき | CoreCLR か Native AOT だけで動くアプリ(サーバー・コンソール・WPF・WinUI)を、自分のライブラリと一緒に有効にする | 両方 on で上の得がある。`AsyncLocal` の流れ、`SynchronizationContext` への戻り、例外とスタックトレースは off と同じだった。ReadyToRun で発行しても起動後に JIT するメソッドは増えない(39 → 28)。カバレッジも runtime-async のメソッドの行を数える。**ただし 11.0.0 には、Tier0 のコードが await の後で値を失う未修正の不具合の報告がある**([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)、win-x64、12.0.0 の予定)。有効にするなら段階のコンパイルのままテストを通す |
+| 使うべき(#137356 の修正後) | CoreCLR か Native AOT だけで動くアプリ(サーバー・コンソール・WPF・WinUI)を、自分のライブラリと一緒に有効にする | 両方 on で上の得がある。`AsyncLocal` の流れ、`SynchronizationContext` への戻り、例外とスタックトレースは off と同じだった。ReadyToRun で発行しても起動後に JIT するメソッドは増えない(39 → 28)。カバレッジも runtime-async のメソッドの行を数える。**ただし 11.0.0 には、Tier0 のコードが await をまたぐローカル変数を保存せず、再開後に null を返す未修正の不具合の報告がある**([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)、12.0.0 の予定)。呼ぶ順番とメモリーの中身しだいで出るのでテストでは見つけにくく、ReadyToRun でも避けられない。確実に避けるには runtime-async を外すか、`DOTNET_TieredCompilation=0` か `DOTNET_TC_QuickJit=0` にする。11.0.0 では本番で有効にしない |
 | まだ使うべきでない | `lib/net11.0` を出す汎用のライブラリ、Blazor の部品 | Blazor WebAssembly と Avalonia の Browser の Mono が `PlatformNotSupportedException` で断る(ASY-01)。素通しの多いライブラリは、アプリが off のままだと JIT で 1.5 倍遅い |
 | まだ使うべきでない | MAUI の部品 | iOS・Mac Catalyst の CoreCLR(JIT を使えない)で動くかを確かめていない |
 | アプリしだい | CoreCLR だけの TFM のライブラリ(`net11.0-windows`、ASP.NET Core の共有フレームワークに依存するもの)、生成器が利用者のアセンブリに出すコード | 動くが、得はアプリも on のときに出る。ライブラリだけ on では素通しの形が遅くなる |
