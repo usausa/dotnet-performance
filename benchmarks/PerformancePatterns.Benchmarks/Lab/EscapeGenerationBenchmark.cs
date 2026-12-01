@@ -403,3 +403,106 @@ public readonly struct DescendingIntComparer : IComparer<int>
 {
     public int Compare(int x, int y) => y.CompareTo(x);
 }
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class SmallArrayEscapeBenchmark
+{
+    private readonly byte seed = 3;
+
+    [Benchmark(Baseline = true)]
+    public int LocalArray16()
+    {
+        var buffer = new byte[16];
+        return Fill(buffer, seed);
+    }
+
+    [Benchmark]
+    public int LocalArray64()
+    {
+        var buffer = new byte[64];
+        return Fill(buffer, seed);
+    }
+
+    [Benchmark]
+    public int LocalArray256()
+    {
+        var buffer = new byte[256];
+        return Fill(buffer, seed);
+    }
+
+    [Benchmark]
+    public int PassedArray16()
+    {
+        var buffer = new byte[16];
+        return FillOpaque(buffer, seed);
+    }
+
+    [Benchmark]
+    public int PassedArray64()
+    {
+        var buffer = new byte[64];
+        return FillOpaque(buffer, seed);
+    }
+
+    [Benchmark]
+    public int PassedArray256()
+    {
+        var buffer = new byte[256];
+        return FillOpaque(buffer, seed);
+    }
+
+    [Benchmark]
+    public int Stackalloc16()
+    {
+        Span<byte> buffer = stackalloc byte[16];
+        return Fill(buffer, seed);
+    }
+
+    [Benchmark]
+    public int Stackalloc64()
+    {
+        Span<byte> buffer = stackalloc byte[64];
+        return Fill(buffer, seed);
+    }
+
+    [Benchmark]
+    public int Stackalloc256()
+    {
+        Span<byte> buffer = stackalloc byte[256];
+        return Fill(buffer, seed);
+    }
+
+    public static void Verify()
+    {
+        var benchmark = new SmallArrayEscapeBenchmark();
+        foreach (var (size, local, passed, stack) in new[]
+        {
+            (16, benchmark.LocalArray16(), benchmark.PassedArray16(), benchmark.Stackalloc16()),
+            (64, benchmark.LocalArray64(), benchmark.PassedArray64(), benchmark.Stackalloc64()),
+            (256, benchmark.LocalArray256(), benchmark.PassedArray256(), benchmark.Stackalloc256()),
+        })
+        {
+            var expected = Fill(new byte[size], 3);
+            if ((local != expected) || (passed != expected) || (stack != expected))
+            {
+                throw new InvalidOperationException($"Verify failed. SmallArrayEscape {size}");
+            }
+        }
+    }
+
+    private static int Fill(Span<byte> buffer, byte value)
+    {
+        buffer.Fill(value);
+        var total = 0;
+        foreach (var item in buffer)
+        {
+            total += item;
+        }
+
+        return total;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int FillOpaque(byte[] buffer, byte value) => Fill(buffer, value);
+}

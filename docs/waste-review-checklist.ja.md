@@ -16,9 +16,9 @@
 | W-04 | 同じものを作り直して返す | 変換結果が入力と同じでも新しい文字列・配列を返す | [下](#w-04-同じものを作り直して返す) |
 | W-05 | キャッシュの手前に仕事がある | ヒットしてもリフレクション・キー生成・クロージャが走る | TYP-08 / TYP-04 |
 | W-06 | 不在を覚えない | 外れるたびにロック・型メタデータのコピー・空インスタンスの確保 | COL-08 |
-| W-07 | 型メタデータを毎回引く | `GetUnderlyingType`(net10 まで)/ `GetInterfaces` / `GenericTypeArguments` / `GetConstructor(Type[])` が配列を写す | TYP-08 |
+| W-07 | 型メタデータを毎回引く | `GetUnderlyingType`(net10 まで)/ `GetInterfaces`(インターフェースを持つ型)/ `GenericTypeArguments` / `GetConstructor(Type[])` が配列を写す | TYP-08 |
 | W-08 | 反射で呼ぶたびに配列を作る | `Invoke(object?[])` / `SetValue`。Emit が使えない AOT 経路では残り続ける | GEN-03 / GEN-01 |
-| W-09 | 例外を制御フローに使っている | 特定の入力で毎回 try/catch を通る。Try 版が無い BCL API を包んでいる | TXT-03 |
+| W-09 | 例外を制御フローに使っている | 特定の入力で毎回 try/catch を通る。Try 版が無い BCL API を包んでいる。取り消した `Task` を try/catch(`OperationCanceledException`)で待っている | TXT-03 / ASY-08 |
 | W-10 | 基底の既定実装に任せている | `Stream` の `ReadByte` / `CopyTo` / 非同期。既定実装は別の前提で書かれている | SEQ-06 |
 | W-11 | 非同期の皮をかぶせている | 同期で終わるのに状態機械・`TaskCompletionSource`・`AsTask()` を作る | ASY-01 / ASY-05 |
 | W-12 | スコープ・一時オブジェクトが箱に入る | `IDisposable` を返す `Begin()`、委譲を持つスコープ、`object` の穴 | STK-11 / STK-05 / TXT-07 |

@@ -1,5 +1,140 @@
 # COL-02: FrozenDictionary adoption conditions (string keys)
 
+## int keys and FrozenSet<string> (2026-12-01, HX 370, net11)
+
+- Verdict: the old bullet "lookups 2-4x faster, construction 15-20x slower" does not hold for int keys either.
+  `FrozenIntKeyBenchmark` looks up every key once: Frozen is 1.04 / 1.10 / 1.12x of `Dictionary` (16 / 256 / 1024
+  entries) and building costs 4.3 / 3.5 / 2.8x
+- `StringSetBenchmark` probes 64 non-interned strings. Against `HashSet<string>(StringComparer.Ordinal)`,
+  `FrozenSet<string>` hits take 1.06 / 0.96 / 0.96 / 0.94x (4 / 16 / 64 / 256 entries) and misses 0.52 / 1.06 / 0.66 /
+  1.22x. Building and probing once costs 0.79-1.07x at 4 entries and 2.9-7.4x from 16
+- A compile-time `switch` takes 0.29 / 0.37 / 0.63 / 0.58x on hits and 0.60 / 0.65 / 0.99 / 1.13x on misses;
+  `StringSetOrChainBenchmark` shows that an `||` chain of 4 equals ties the `switch` (0.26x hit, 0.53x miss)
+
+### FrozenIntKeyBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method           | Count | Mean        | Error     | StdDev    | Min         | Max         | P90         | Ratio | RatioSD | Gen0   | Code Size | Gen1   | Allocated | Alloc Ratio |
+|----------------- |------ |------------:|----------:|----------:|------------:|------------:|------------:|------:|--------:|-------:|----------:|-------:|----------:|------------:|
+| **LookupDictionary** | **16**    |    **21.90 ns** |  **0.136 ns** |  **0.195 ns** |    **21.57 ns** |    **22.29 ns** |    **22.14 ns** |  **1.00** |    **0.00** |      **-** |     **430 B** |      **-** |         **-** |          **NA** |
+| LookupFrozen     | 16    |    22.84 ns |  0.111 ns |  0.160 ns |    22.53 ns |    23.18 ns |    23.04 ns |  1.04 |    0.01 |      - |     275 B |      - |         - |          NA |
+| BuildDictionary  | 16    |    41.88 ns |  0.351 ns |  0.525 ns |    40.76 ns |    42.78 ns |    42.47 ns |  1.91 |    0.03 | 0.0564 |   1,280 B |      - |     472 B |          NA |
+| BuildFrozen      | 16    |   179.39 ns |  1.191 ns |  1.708 ns |   176.02 ns |   183.24 ns |   180.84 ns |  8.19 |    0.11 | 0.1404 |   7,529 B | 0.0002 |    1176 B |          NA |
+|                  |       |             |           |           |             |             |             |       |         |        |           |        |           |             |
+| **LookupDictionary** | **256**   |   **340.55 ns** |  **2.007 ns** |  **2.814 ns** |   **334.82 ns** |   **345.56 ns** |   **344.03 ns** |  **1.00** |    **0.00** |      **-** |     **440 B** |      **-** |         **-** |          **NA** |
+| LookupFrozen     | 256   |   374.51 ns |  3.381 ns |  4.740 ns |   366.05 ns |   384.07 ns |   380.17 ns |  1.10 |    0.02 |      - |     289 B |      - |         - |          NA |
+| BuildDictionary  | 256   |   605.80 ns |  4.178 ns |  6.124 ns |   594.91 ns |   619.36 ns |   613.92 ns |  1.78 |    0.02 | 0.7162 |   1,227 B | 0.0153 |    5992 B |          NA |
+| BuildFrozen      | 256   | 2,134.08 ns | 20.769 ns | 31.086 ns | 2,072.79 ns | 2,203.40 ns | 2,170.77 ns |  6.27 |    0.10 | 1.7204 |   7,611 B | 0.0381 |   14408 B |          NA |
+|                  |       |             |           |           |             |             |             |       |         |        |           |        |           |             |
+| **LookupDictionary** | **1024**  | **1,331.71 ns** |  **6.548 ns** |  **9.179 ns** | **1,312.04 ns** | **1,350.33 ns** | **1,341.30 ns** |  **1.00** |    **0.00** |      **-** |     **425 B** |      **-** |         **-** |          **NA** |
+| LookupFrozen     | 1024  | 1,486.49 ns |  9.743 ns | 14.282 ns | 1,460.94 ns | 1,520.72 ns | 1,505.88 ns |  1.12 |    0.01 |      - |     289 B |      - |         - |          NA |
+| BuildDictionary  | 1024  | 2,779.86 ns | 31.379 ns | 45.003 ns | 2,696.06 ns | 2,896.08 ns | 2,838.93 ns |  2.09 |    0.04 | 2.6512 |   1,249 B | 0.2022 |   22192 B |          NA |
+| BuildFrozen      | 1024  | 7,726.71 ns | 51.140 ns | 76.544 ns | 7,606.20 ns | 7,895.16 ns | 7,827.41 ns |  5.80 |    0.07 | 6.8588 |   4,519 B | 0.7553 |   57392 B |          NA |
+
+### StringSetBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Count | Hit   | Mean        | Error     | StdDev    | Median      | Min          | Max         | P90         | Ratio | RatioSD | Gen0   | Code Size | Gen1   | Allocated | Alloc Ratio |
+|----------------------- |------ |------ |------------:|----------:|----------:|------------:|-------------:|------------:|------------:|------:|--------:|-------:|----------:|-------:|----------:|------------:|
+| **HashSetContains**        | **4**     | **False** |    **245.8 ns** |   **0.94 ns** |   **1.35 ns** |    **245.9 ns** |    **243.25 ns** |    **248.9 ns** |    **247.7 ns** |  **1.00** |    **0.00** |      **-** |     **493 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 4     | False |    127.4 ns |   1.44 ns |   2.02 ns |    127.9 ns |    124.24 ns |    131.4 ns |    129.7 ns |  0.52 |    0.01 |      - |     815 B |      - |         - |          NA |
+| SwitchContains         | 4     | False |    146.2 ns |   0.98 ns |   1.40 ns |    146.2 ns |    144.14 ns |    149.0 ns |    148.1 ns |  0.59 |    0.01 |      - |     321 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 4     | False |    295.5 ns |   2.55 ns |   3.41 ns |    295.3 ns |    290.99 ns |    305.3 ns |    299.2 ns |  1.20 |    0.02 | 0.0305 |   6,865 B |      - |     256 B |          NA |
+| FrozenSetBuildAndProbe | 4     | False |    317.5 ns |   2.49 ns |   3.41 ns |    316.9 ns |    313.97 ns |    326.8 ns |    321.4 ns |  1.29 |    0.02 | 0.0496 |   6,992 B |      - |     416 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **4**     | **True**  |    **436.7 ns** |   **2.37 ns** |   **3.39 ns** |    **436.4 ns** |    **429.83 ns** |    **443.3 ns** |    **441.5 ns** |  **1.00** |    **0.00** |      **-** |   **1,191 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 4     | True  |    463.7 ns |  12.40 ns |  17.78 ns |    460.8 ns |    445.26 ns |    507.2 ns |    496.2 ns |  1.06 |    0.04 |      - |     792 B |      - |         - |          NA |
+| SwitchContains         | 4     | True  |    125.4 ns |   0.56 ns |   0.77 ns |    125.2 ns |    124.53 ns |    127.3 ns |    126.5 ns |  0.29 |    0.00 |      - |     325 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 4     | True  |    496.9 ns |   2.35 ns |   3.21 ns |    496.8 ns |    489.36 ns |    504.6 ns |    500.4 ns |  1.14 |    0.01 | 0.0305 |   7,705 B |      - |     256 B |          NA |
+| FrozenSetBuildAndProbe | 4     | True  |    392.4 ns |   1.86 ns |   2.79 ns |    392.2 ns |    386.47 ns |    398.2 ns |    395.9 ns |  0.90 |    0.01 | 0.0496 |   7,002 B |      - |     416 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **16**    | **False** |    **174.4 ns** |   **0.89 ns** |   **1.33 ns** |    **174.1 ns** |    **172.37 ns** |    **177.0 ns** |    **176.0 ns** |  **1.00** |    **0.00** |      **-** |     **495 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 16    | False |    185.6 ns |   0.96 ns |   1.43 ns |    185.6 ns |    182.55 ns |    188.1 ns |    187.3 ns |  1.06 |    0.01 |      - |     384 B |      - |         - |          NA |
+| SwitchContains         | 16    | False |    112.6 ns |   7.99 ns |  10.94 ns |    118.8 ns |     99.37 ns |    124.9 ns |    123.7 ns |  0.65 |    0.06 |      - |   1,283 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 16    | False |    261.9 ns |   1.74 ns |   2.61 ns |    261.5 ns |    256.10 ns |    267.4 ns |    265.3 ns |  1.50 |    0.02 | 0.0544 |   6,838 B |      - |     456 B |          NA |
+| FrozenSetBuildAndProbe | 16    | False |  1,055.0 ns |   8.00 ns |  11.48 ns |  1,056.5 ns |  1,033.72 ns |  1,077.2 ns |  1,067.7 ns |  6.05 |    0.08 | 0.2632 |   7,138 B |      - |    2208 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **16**    | **True**  |    **302.8 ns** |   **2.74 ns** |   **4.09 ns** |    **302.6 ns** |    **296.96 ns** |    **312.3 ns** |    **307.7 ns** |  **1.00** |    **0.00** |      **-** |   **1,193 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 16    | True  |    289.9 ns |   2.58 ns |   3.79 ns |    289.8 ns |    283.79 ns |    296.9 ns |    294.8 ns |  0.96 |    0.02 |      - |   1,128 B |      - |         - |          NA |
+| SwitchContains         | 16    | True  |    112.8 ns |   5.47 ns |   7.49 ns |    107.1 ns |    104.94 ns |    121.4 ns |    121.0 ns |  0.37 |    0.02 |      - |     961 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 16    | True  |    394.5 ns |   2.74 ns |   4.10 ns |    394.5 ns |    387.92 ns |    402.2 ns |    400.3 ns |  1.30 |    0.02 | 0.0544 |   7,686 B |      - |     456 B |          NA |
+| FrozenSetBuildAndProbe | 16    | True  |  1,159.5 ns |   9.41 ns |  14.09 ns |  1,159.5 ns |  1,134.26 ns |  1,190.1 ns |  1,176.2 ns |  3.83 |    0.07 | 0.2632 |  29,689 B |      - |    2208 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **64**    | **False** |    **180.3 ns** |   **0.72 ns** |   **1.04 ns** |    **180.4 ns** |    **178.43 ns** |    **183.1 ns** |    **181.6 ns** |  **1.00** |    **0.00** |      **-** |     **495 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 64    | False |    119.9 ns |   0.83 ns |   1.19 ns |    119.5 ns |    118.46 ns |    123.5 ns |    121.6 ns |  0.67 |    0.01 |      - |     385 B |      - |         - |          NA |
+| SwitchContains         | 64    | False |    179.2 ns |   0.85 ns |   1.21 ns |    179.1 ns |    176.97 ns |    181.2 ns |    180.7 ns |  0.99 |    0.01 |      - |   3,057 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 64    | False |    507.1 ns |   5.95 ns |   8.73 ns |    506.2 ns |    496.52 ns |    532.7 ns |    516.6 ns |  2.81 |    0.05 | 0.1831 |   6,834 B | 0.0010 |    1536 B |          NA |
+| FrozenSetBuildAndProbe | 64    | False |  2,730.1 ns |  20.27 ns |  29.06 ns |  2,732.7 ns |  2,662.56 ns |  2,793.3 ns |  2,759.2 ns | 15.14 |    0.18 | 0.9232 |   7,148 B | 0.0038 |    7728 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **64**    | **True**  |    **308.4 ns** |   **2.41 ns** |   **3.61 ns** |    **309.2 ns** |    **301.07 ns** |    **314.2 ns** |    **313.2 ns** |  **1.00** |    **0.00** |      **-** |   **1,188 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 64    | True  |    294.7 ns |   2.37 ns |   3.47 ns |    294.1 ns |    289.91 ns |    304.8 ns |    299.0 ns |  0.96 |    0.02 |      - |   1,129 B |      - |         - |          NA |
+| SwitchContains         | 64    | True  |    194.1 ns |   1.55 ns |   2.27 ns |    194.1 ns |    189.35 ns |    198.1 ns |    196.7 ns |  0.63 |    0.01 |      - |   6,258 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 64    | True  |    633.1 ns |   4.64 ns |   6.65 ns |    632.0 ns |    623.75 ns |    646.9 ns |    642.4 ns |  2.05 |    0.03 | 0.1831 |   7,667 B | 0.0010 |    1536 B |          NA |
+| FrozenSetBuildAndProbe | 64    | True  |  2,884.2 ns |  16.74 ns |  24.00 ns |  2,887.6 ns |  2,832.21 ns |  2,927.8 ns |  2,908.9 ns |  9.35 |    0.13 | 0.9232 |  29,720 B | 0.0038 |    7728 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **256**   | **False** |    **166.1 ns** |   **0.60 ns** |   **0.89 ns** |    **166.1 ns** |    **164.01 ns** |    **168.1 ns** |    **167.2 ns** |  **1.00** |    **0.00** |      **-** |     **495 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 256   | False |    202.9 ns |   0.95 ns |   1.37 ns |    202.8 ns |    200.62 ns |    205.6 ns |    204.9 ns |  1.22 |    0.01 |      - |     384 B |      - |         - |          NA |
+| SwitchContains         | 256   | False |    186.9 ns |   0.99 ns |   1.46 ns |    187.0 ns |    183.77 ns |    190.0 ns |    188.5 ns |  1.13 |    0.01 |      - |  11,897 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 256   | False |  1,464.3 ns |  12.94 ns |  19.37 ns |  1,466.1 ns |  1,424.90 ns |  1,505.6 ns |  1,486.6 ns |  8.82 |    0.12 | 0.7133 |   7,362 B | 0.0153 |    5976 B |          NA |
+| FrozenSetBuildAndProbe | 256   | False | 10,872.7 ns | 532.61 ns | 797.19 ns | 10,816.3 ns |  9,926.48 ns | 12,034.0 ns | 11,786.3 ns | 65.47 |    4.73 | 3.6926 |  27,755 B | 0.0916 |   30912 B |          NA |
+|                        |       |       |             |           |           |             |              |             |             |       |         |        |           |        |           |             |
+| **HashSetContains**        | **256**   | **True**  |    **338.4 ns** |   **2.57 ns** |   **3.84 ns** |    **338.7 ns** |    **331.32 ns** |    **345.6 ns** |    **342.5 ns** |  **1.00** |    **0.00** |      **-** |   **1,199 B** |      **-** |         **-** |          **NA** |
+| FrozenSetContains      | 256   | True  |    317.3 ns |   2.40 ns |   3.51 ns |    317.7 ns |    310.50 ns |    326.7 ns |    320.5 ns |  0.94 |    0.01 |      - |   1,126 B |      - |         - |          NA |
+| SwitchContains         | 256   | True  |    196.3 ns |   2.53 ns |   3.78 ns |    196.7 ns |    189.62 ns |    203.6 ns |    201.5 ns |  0.58 |    0.01 |      - |  15,591 B |      - |         - |          NA |
+| HashSetBuildAndProbe   | 256   | True  |  1,616.2 ns |   6.79 ns |   9.29 ns |  1,617.6 ns |  1,599.86 ns |  1,640.1 ns |  1,625.4 ns |  4.78 |    0.06 | 0.7133 |   8,160 B | 0.0153 |    5976 B |          NA |
+| FrozenSetBuildAndProbe | 256   | True  | 11,741.1 ns | 136.45 ns | 204.23 ns | 11,694.2 ns | 11,473.07 ns | 12,323.8 ns | 11,989.7 ns | 34.70 |    0.71 | 3.6926 |  27,692 B | 0.0916 |   30912 B |          NA |
+
+### StringSetOrChainBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method            | Hit   | Mean      | Error    | StdDev   | Min       | Max       | P90       | Ratio | Code Size | Allocated | Alloc Ratio |
+|------------------ |------ |----------:|---------:|---------:|----------:|----------:|----------:|------:|----------:|----------:|------------:|
+| **HashSetContains**   | **False** | **159.80 ns** | **1.007 ns** | **1.507 ns** | **157.15 ns** | **163.02 ns** | **161.50 ns** |  **1.00** |     **464 B** |         **-** |          **NA** |
+| FrozenSetContains | False |  86.27 ns | 0.432 ns | 0.633 ns |  85.32 ns |  87.78 ns |  86.93 ns |  0.54 |     769 B |         - |          NA |
+| SwitchContains    | False |  86.39 ns | 0.756 ns | 1.131 ns |  84.47 ns |  89.58 ns |  87.95 ns |  0.54 |     251 B |         - |          NA |
+| OrChainContains   | False |  84.21 ns | 0.416 ns | 0.623 ns |  83.14 ns |  85.53 ns |  84.82 ns |  0.53 |     251 B |         - |          NA |
+|                   |       |           |          |          |           |           |           |       |           |           |             |
+| **HashSetContains**   | **True**  | **274.21 ns** | **1.623 ns** | **2.429 ns** | **268.51 ns** | **278.02 ns** | **277.35 ns** |  **1.00** |   **1,142 B** |         **-** |          **NA** |
+| FrozenSetContains | True  | 306.33 ns | 2.086 ns | 3.122 ns | 300.47 ns | 312.09 ns | 310.08 ns |  1.12 |     746 B |         - |          NA |
+| SwitchContains    | True  |  74.74 ns | 0.395 ns | 0.567 ns |  73.81 ns |  76.10 ns |  75.48 ns |  0.27 |     255 B |         - |          NA |
+| OrChainContains   | True  |  71.80 ns | 0.305 ns | 0.446 ns |  70.88 ns |  72.82 ns |  72.36 ns |  0.26 |     255 B |         - |          NA |
+
 ## net11 / net10 re-verification of the build side (2026-11-18, HX 370)
 
 - Verdict: unchanged. Building a `FrozenDictionary` is not cheaper on net11

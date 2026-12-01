@@ -19,11 +19,24 @@ public static class Program
         ReflectionConstructBenchmark.Verify();
         ReflectionAccessorBenchmark.Verify();
         ReflectionGetterBenchmark.Verify();
+        ReflectionCreateBenchmark.Verify();
+        ReflectionMethodBenchmark.Verify();
+        ReflectionVoidMethodBenchmark.Verify();
         StaticAbstractCallBenchmark.Verify();
         TypeHashSourceBenchmark.Verify();
         TypeKeyBenchmark.Verify();
         TypeKeyDispatchBenchmark.Verify();
         TypeKeyDispatchSweepBenchmark.Verify();
+        ThrowInliningBenchmark.Verify();
+        TypeofReferenceBranchBenchmark.Verify();
+        TypeDispatchBenchmark.Verify();
+        RuntimeAsyncAdoptionBenchmark.Verify();
+        SmallArrayEscapeBenchmark.Verify();
+        EnumerableEscapeBenchmark.Verify();
+        BoxingCacheBenchmark.Verify();
+        EnumToStringBenchmark.Verify();
+        AwaitCanceledBenchmark.Verify();
+        AsyncWrapperBenchmark.Verify();
 
         BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
     }

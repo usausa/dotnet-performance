@@ -22,13 +22,29 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\AsyncWrapperBenchmark.cs" Link="Lab\AsyncWrapperBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\AwaitCanceledBenchmark.cs" Link="Lab\AwaitCanceledBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\BoxingCacheBenchmark.cs" Link="Lab\BoxingCacheBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumerableEscapeBenchmark.cs" Link="Lab\EnumerableEscapeBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumToStringBenchmark.cs" Link="Lab\EnumToStringBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EscapeGenerationBenchmark.cs" Link="Lab\EscapeGenerationBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ReflectionInvokeBenchmark.cs" Link="Lab\ReflectionInvokeBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\RuntimeAsyncAdoptionBenchmark.cs" Link="Lab\RuntimeAsyncAdoptionBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StaticAbstractCallBenchmark.cs" Link="Lab\StaticAbstractCallBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ThrowInliningBenchmark.cs" Link="Lab\ThrowInliningBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeDispatchBenchmark.cs" Link="Lab\TypeDispatchBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeHashSourceBenchmark.cs" Link="Lab\TypeHashSourceBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyBenchmark.cs" Link="Lab\TypeKeyBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyDispatchBenchmark.cs" Link="Lab\TypeKeyDispatchBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyDispatchSweepBenchmark.cs" Link="Lab\TypeKeyDispatchSweepBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeofBranchBenchmark.cs" Link="Lab\TypeofBranchBenchmark.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOff\PerformancePatterns.RuntimeAsync.CalleeOff.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOn\PerformancePatterns.RuntimeAsync.CalleeOn.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CallerOff\PerformancePatterns.RuntimeAsync.CallerOff.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CallerOn\PerformancePatterns.RuntimeAsync.CallerOn.csproj" />
   </ItemGroup>
 
 </Project>

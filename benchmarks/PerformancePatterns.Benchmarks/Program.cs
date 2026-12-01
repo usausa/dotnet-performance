@@ -85,10 +85,24 @@ public static class Program
         ArraySliceStyleBenchmark.Verify();
         CacheLookupOrderBenchmark.Verify();
         TypeMetadataLookupBenchmark.Verify();
+        InterfaceProbeBenchmark.Verify();
+        SmallArrayEscapeBenchmark.Verify();
+        StringSetBenchmark.Verify();
+        StringSetOrChainBenchmark.Verify();
+        FrozenIntKeyBenchmark.Verify();
+        EnumToStringBenchmark.Verify();
+        AwaitCanceledBenchmark.Verify();
+        AsyncWrapperBenchmark.Verify();
+        ThrowInliningBenchmark.Verify();
+        TypeofReferenceBranchBenchmark.Verify();
+        TypeDispatchBenchmark.Verify();
         StreamOverrideBenchmark.Verify();
         ReflectionConstructBenchmark.Verify();
         ReflectionAccessorBenchmark.Verify();
         ReflectionGetterBenchmark.Verify();
+        ReflectionCreateBenchmark.Verify();
+        ReflectionMethodBenchmark.Verify();
+        ReflectionVoidMethodBenchmark.Verify();
         ScopeBoxingBenchmark.Verify();
         NegativeCacheBenchmark.Verify();
         SampledHashIndexBenchmark.Verify();
@@ -110,6 +124,7 @@ public static class Program
         WhiteSpaceSearchBenchmark.Verify();
         GZipEncoderBenchmark.Verify();
         VectorLaneApiBenchmark.Verify();
+        RuntimeAsyncAdoptionBenchmark.Verify();
 #endif
 
         // Example: dotnet run -c Release --framework net11.0 -- --filter "*"
@@ -156,6 +171,8 @@ public static class Program
                 typeof(StructArrayRefBenchmark),
                 typeof(DualSpanWalkBenchmark),
                 typeof(TypeofBranchBenchmark),
+                typeof(TypeofReferenceBranchBenchmark),
+                typeof(TypeDispatchBenchmark),
                 typeof(ColdPathSplitBenchmark),
                 typeof(LocalFunctionClosureBenchmark),
                 typeof(TryPatternBenchmark),
@@ -194,6 +211,7 @@ public static class Program
                 typeof(ReadOnlyCollectionLoopBenchmark),
                 typeof(ImmutableBuildBenchmark),
                 typeof(ListReuseBenchmark),
+                typeof(NonGenericCopyToBenchmark),
                 typeof(StaticArtifactBenchmark),
                 typeof(PipelineComposeBenchmark),
                 typeof(ObjectPoolBenchmark),
@@ -247,10 +265,22 @@ public static class Program
                 typeof(ArraySliceStyleBenchmark),
                 typeof(CacheLookupOrderBenchmark),
                 typeof(TypeMetadataLookupBenchmark),
+                typeof(InterfaceProbeBenchmark),
+                typeof(SmallArrayEscapeBenchmark),
+                typeof(StringSetBenchmark),
+                typeof(StringSetOrChainBenchmark),
+                typeof(FrozenIntKeyBenchmark),
+                typeof(EnumToStringBenchmark),
+                typeof(AwaitCanceledBenchmark),
+                typeof(AsyncWrapperBenchmark),
+                typeof(ThrowInliningBenchmark),
                 typeof(StreamOverrideBenchmark),
                 typeof(ReflectionConstructBenchmark),
                 typeof(ReflectionAccessorBenchmark),
                 typeof(ReflectionGetterBenchmark),
+                typeof(ReflectionCreateBenchmark),
+                typeof(ReflectionMethodBenchmark),
+                typeof(ReflectionVoidMethodBenchmark),
                 typeof(ScopeBoxingBenchmark),
                 typeof(NegativeCacheBenchmark),
                 typeof(SampledHashIndexBenchmark),
@@ -271,6 +301,7 @@ public static class Program
                 typeof(WhiteSpaceSearchBenchmark),
                 typeof(GZipEncoderBenchmark),
                 typeof(VectorLaneApiBenchmark),
+                typeof(RuntimeAsyncAdoptionBenchmark),
 #endif
             ])
             .Run(args);
@@ -633,6 +664,8 @@ public static class Program
             throw new InvalidOperationException("Verify failed. ListReuse");
         }
 
+        NonGenericCopyToBenchmark.Verify();
+
         // TXT-07: All five string building approaches must return the same string
         var stringBuild = new StringBuildBenchmark();
         stringBuild.Setup();
@@ -706,22 +739,17 @@ public static class Program
         // Links batch (2026-09): every variant of each new study must agree
         const long sum1024 = 1024L * 1023L / 2L;
 
-        var enumerableEscape = new EnumerableEscapeBenchmark();
-        enumerableEscape.Setup();
-        if ((enumerableEscape.ArrayDirect() != sum1024) ||
-            (enumerableEscape.InterfaceStatic() != sum1024) ||
-            (enumerableEscape.InterfaceMixed() != sum1024) ||
-            (enumerableEscape.InterfaceMixed() != sum1024) ||
-            (enumerableEscape.StructEnumerator() != sum1024))
-        {
-            throw new InvalidOperationException("Verify failed. EnumerableEscape");
-        }
+        EnumerableEscapeBenchmark.Verify();
 
         var delegateEscape = new DelegateEscapeBenchmark();
         var expectedDelegate = delegateEscape.CapturingLocal();
         if ((delegateEscape.StaticWithState() != expectedDelegate) ||
             (delegateEscape.CapturingLoopLocal() != expectedDelegate) ||
-            (delegateEscape.CapturingEscaped() != expectedDelegate))
+            (delegateEscape.CapturingEscaped() != expectedDelegate) ||
+            (delegateEscape.CapturingHoisted() != expectedDelegate) ||
+            (delegateEscape.CapturingHoistedPassed() != expectedDelegate) ||
+            (delegateEscape.NonCapturingWithoutStatic() != expectedDelegate) ||
+            (delegateEscape.CapturingSingleCall() != 71))
         {
             throw new InvalidOperationException("Verify failed. DelegateEscape");
         }
@@ -751,7 +779,7 @@ public static class Program
         var hashTable = new HashTableDesignBenchmark();
         hashTable.Setup();
         if ((hashTable.DictionaryHit() != sum1024) ||
-            (hashTable.DictionaryOrdinalHit() != sum1024) ||
+            (hashTable.DictionaryRandomizedHit() != sum1024) ||
             (hashTable.AnkerlHit() != sum1024) ||
             (hashTable.DictionaryMiss() != 0) ||
             (hashTable.AnkerlMiss() != 0) ||
@@ -987,12 +1015,7 @@ public static class Program
         }
 
         // STK-05: The sum must match regardless of the boxing path (a sequence of -1/0/1)
-        var boxing = new BoxingCacheBenchmark();
-        boxing.Setup();
-        if (boxing.DirectBoxing() != boxing.CachedBox())
-        {
-            throw new InvalidOperationException("Verify failed. BoxingCache");
-        }
+        BoxingCacheBenchmark.Verify();
 
         // JIT-01: The three approaches must produce the same result
         var inlining = new InliningBenchmark();

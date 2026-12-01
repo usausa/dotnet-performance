@@ -25,7 +25,7 @@ public class HashTableDesignBenchmark
     private string[] keys = default!;
     private string[] missing = default!;
     private Dictionary<string, int> dictionary = default!;
-    private Dictionary<string, int> dictionaryOrdinal = default!;
+    private Dictionary<string, int> dictionaryRandomized = default!;
     private AnkerlDenseMap<string, int> dense = default!;
 
     [GlobalSetup]
@@ -41,12 +41,12 @@ public class HashTableDesignBenchmark
 
         dictionary = [];
         dictionary.EnsureCapacity(Count);
-        dictionaryOrdinal = new Dictionary<string, int>(Count, StringComparer.Ordinal);
+        dictionaryRandomized = new Dictionary<string, int>(Count, RandomizedStringComparer.Instance);
         dense = new AnkerlDenseMap<string, int>(Count);
         for (var i = 0; i < Count; i++)
         {
             dictionary.Add(keys[i], i);
-            dictionaryOrdinal.Add(keys[i], i);
+            dictionaryRandomized.Add(keys[i], i);
             dense.Add(keys[i], i);
         }
     }
@@ -74,12 +74,13 @@ public class HashTableDesignBenchmark
 
     // Dictionary<string, V> defaults to a non-randomized string hash and switches to the randomized one only
     // on heavy collision; the Ankerl table can only call string.GetHashCode (randomized). This row gives
-    // Dictionary the same randomized hash so the remaining gap is the table layout alone.
+    // Dictionary the same randomized hash so the remaining gap is the table layout alone. Passing
+    // StringComparer.Ordinal does not do that: Dictionary replaces it with the non-randomized comparer.
     [Benchmark]
-    public long DictionaryOrdinalHit()
+    public long DictionaryRandomizedHit()
     {
         var total = 0L;
-        var map = dictionaryOrdinal;
+        var map = dictionaryRandomized;
         var source = keys;
         for (var i = 0; i < source.Length; i++)
         {
@@ -285,5 +286,14 @@ public class HashTableDesignBenchmark
         private int Next(int index) => index + 1 == buckets.Length ? 0 : index + 1;
 
         private readonly record struct Bucket(uint DistanceAndFingerprint, uint ValueIndex);
+    }
+
+    private sealed class RandomizedStringComparer : IEqualityComparer<string>
+    {
+        public static readonly RandomizedStringComparer Instance = new();
+
+        public bool Equals(string? x, string? y) => string.Equals(x, y, StringComparison.Ordinal);
+
+        public int GetHashCode(string obj) => obj.GetHashCode(StringComparison.Ordinal);
     }
 }

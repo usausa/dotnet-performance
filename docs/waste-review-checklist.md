@@ -16,9 +16,9 @@ The pattern catalog in the [README](../README.md) covers how to write something 
 | W-04 | Returning a rebuilt copy of the same thing | A conversion returns a new string or array even when the result equals the input | [below](#w-04-returning-a-rebuilt-copy-of-the-same-thing) |
 | W-05 | Work in front of the cache lookup | Reflection, key building and a closure run even on a hit | TYP-08 / TYP-04 |
 | W-06 | Not remembering absence | Every miss pays the lock, the type-metadata copy and a fresh empty instance | COL-08 |
-| W-07 | Querying type metadata every call | `GetUnderlyingType` (through net10) / `GetInterfaces` / `GenericTypeArguments` / `GetConstructor(Type[])` all copy an array | TYP-08 |
+| W-07 | Querying type metadata every call | `GetUnderlyingType` (through net10) / `GetInterfaces` (on a type with interfaces) / `GenericTypeArguments` / `GetConstructor(Type[])` all copy an array | TYP-08 |
 | W-08 | An argument array per reflection call | `Invoke(object?[])` / `SetValue`. It stays on the AOT path, where Emit is unavailable | GEN-03 / GEN-01 |
-| W-09 | Exceptions used as control flow | Particular inputs go through try/catch every time; a BCL API with no Try version is wrapped | TXT-03 |
+| W-09 | Exceptions used as control flow | Particular inputs go through try/catch every time; a BCL API with no Try version is wrapped; a canceled `Task` is awaited inside try/catch (`OperationCanceledException`) | TXT-03 / ASY-08 |
 | W-10 | Leaving it to the base class default | `Stream`'s `ReadByte` / `CopyTo` / async members. The defaults were written for a different device | SEQ-06 |
 | W-11 | An async shell over synchronous work | A state machine, a `TaskCompletionSource` or an `AsTask()` for work that completes synchronously | ASY-01 / ASY-05 |
 | W-12 | Scopes and temporaries that box | A `Begin()` returning `IDisposable`, a scope carrying a delegate, an `object`-typed hole | STK-11 / STK-05 / TXT-07 |

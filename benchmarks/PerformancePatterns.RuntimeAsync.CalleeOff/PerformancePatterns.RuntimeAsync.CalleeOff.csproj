@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Features></Features>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PerformancePatterns.RuntimeAsync.Shared\Callee.cs" Link="Callee.cs" />
+  </ItemGroup>
+
+</Project>

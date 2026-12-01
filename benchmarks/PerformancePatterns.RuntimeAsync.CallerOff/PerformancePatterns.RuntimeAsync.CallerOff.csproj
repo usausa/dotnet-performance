@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Features></Features>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PerformancePatterns.RuntimeAsync.Shared\Caller.cs" Link="Caller.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOff\PerformancePatterns.RuntimeAsync.CalleeOff.csproj" />
+  </ItemGroup>
+
+</Project>

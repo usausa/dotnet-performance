@@ -16,4 +16,11 @@
     <ProjectReference Include="..\..\src\PerformancePatterns\PerformancePatterns.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOff\PerformancePatterns.RuntimeAsync.CalleeOff.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOn\PerformancePatterns.RuntimeAsync.CalleeOn.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CallerOff\PerformancePatterns.RuntimeAsync.CallerOff.csproj" />
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CallerOn\PerformancePatterns.RuntimeAsync.CallerOn.csproj" />
+  </ItemGroup>
+
 </Project>

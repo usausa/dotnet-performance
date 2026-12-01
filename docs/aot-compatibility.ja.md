@@ -36,9 +36,10 @@ Native AOT・トリミング対応ライブラリを実装するためのパタ�
 | [AOTP-07](#aotp-07-文字列ベース型解決動的アセンブリロード) | Assembly.GetType(string) / Assembly.LoadFrom | 高 | トリマー追跡不可・AOT 非サポート | 静的登録(ModuleInitializer) |
 | [AOTP-08](#aotp-08-リフレクションベースのシリアライズ) | System.Text.Json リフレクションモード等 | 高 | `NotSupportedException` | JsonSerializerContext(SG) |
 | [AOTP-09](#aotp-09-リフレクションベースの設定バインドdi) | ConfigurationBinder / リフレクション DI | 中 | バインド失敗・解決失敗 | Binder SG / ジェネリック登録 |
-| [AOTP-10](#aotp-10-regexoptionscompiled--動的パターン) | RegexOptions.Compiled / 動的パターン | 低〜中 | 例外または低速化 | \[GeneratedRegex\] |
+| [AOTP-10](#aotp-10-regexoptionscompiled--動的パターン) | RegexOptions.Compiled / 動的パターン | 低〜中 | 遅くなる(例外は出ない) | \[GeneratedRegex\] |
 | [AOTP-11](#aotp-11-インターフェース経由のプロパティのメタデータ) | インターフェース経由のプロパティのメタデータ | 中 | `GetRuntimeProperty` が null を返し `NullReferenceException` | 要求を広げる / 生成アクセサ |
 | [AOTP-12](#aotp-12-値型の配列の実行時生成) | 値型の配列の実行時生成 | 中 | `'S[]' is missing native code or metadata` | 配列の型を参照して残す |
+| [AOTP-13](#aotp-13-nullable-を型引数にした総称の型テスト) | Nullable を型引数にした総称の型テスト | 中 | .NET 10 で返らない | `o is T` の後で `(T)o` |
 
 ### AOTP-01: Reflection.Emit
 
@@ -74,6 +75,8 @@ Native AOT・トリミング対応ライブラリを実装するためのパタ�
 | ジェネリック API への統一 | `Create<T>()` で型をコンパイル時に確定([AOTS-02](#aots-02-ジェネリック-api-への統一)) |
 | ファクトリデリゲート登録 | `Register<T>(Func<T> factory)` パターン([AOTS-03](#aots-03-ファクトリデリゲート登録)) |
 | `[DynamicallyAccessedMembers(PublicConstructors)]` | 型パラメータ・引数に付与しトリマーにヒントを提供([AOTS-04](#aots-04-dynamicallyaccessedmembers)) |
+
+**速さ:** Native AOT では `Activator.CreateInstance(Type)` が `ConstructorInfo.Invoke` の 3.5 倍遅い(30.6 vs 8.85 ns)。型引数で呼べる `Activator.CreateInstance<T>()` は 4.63 ns(GEN-03)
 
 ### AOTP-04: MakeGenericType / MakeGenericMethod
 
@@ -136,7 +139,7 @@ JsonSerializer.Deserialize(json, AppJsonContext.Default.MyResponse);
 
 ### AOTP-10: RegexOptions.Compiled / 動的パターン
 
-**問題:** `RegexOptions.Compiled` は AOT で `PlatformNotSupportedException`。実行時に組み立てる動的パターンは Interpreted モードで動作するが低速。
+**問題:** `RegexOptions.Compiled` は、AOT と `PublishAot=true` のプロジェクトの `dotnet run`(動的コードが無効)では黙って無視され、インタープリターで動く。例外は出ず、`RegexOptions.None` と同じ速さのまま気づかない(.NET 10.0.15・11.0.0 で確かめた。`[GeneratedRegex]` の方が速い)。実行時に組み立てる動的パターンも Interpreted モードで動作するが低速。
 
 **対策:**
 
@@ -166,6 +169,14 @@ private static partial Regex LikeEscapePattern();
 **対策:** **前もって断らない。** `typeof(S[])` を参照する(コンストラクターの引数の型・`new S[0]`・`GetAll<S>()` の呼び出しなど、配列の型が実行ファイルに入る形)だけで作れるようになるので、「動的コードがなければ値型は不可」と実行時に例外にすると、使える経路まで塞ぐ。.NET 9 以降で**配列の型そのもの**が手元にあるなら `Array.CreateInstanceFromArrayType(arrayType, n)`(`RequiresDynamicCode` が付かない)を使う。`MakeArrayType()` で作った型や要素の型からは生成できない。
 
 **検出:** `PublishAot` を書いたプロジェクトは JIT 実行でも `RuntimeFeature.IsDynamicCodeSupported` が false になるため、Native AOT 発行前に同じ失敗を再現できる。機能スイッチはプロセスで 1 回しか読まれないので、単体テストでは切り替えられない。
+
+### AOTP-13: Nullable を型引数にした総称の型テスト
+
+**問題:** 総称のメソッドで変数を受ける型テスト `o is T t` を書き、`T` が `Nullable<U>`(`int?`・`DayOfWeek?` など)だと、.NET 10 の Native AOT(ILCompiler 10.0.15)で**返らなくなる**(例外は出ない)。変数のない `o is T` は返る。同じ `T` でほかの総称の形も使うプログラムでは返ることがあり、**結果が実行ファイルの内容で変わる**。JIT と .NET 11 の Native AOT(11.0.0)は、どの形でも返る。
+
+**対策:** .NET 11 で直っている。.NET 10 を対象に含めるなら、総称のメソッドでは `o is T` で判定してから `(T)o` で取り出す(変数を受ける形を使わない)。
+
+**検出:** JIT では再現しない。Native AOT で発行した実行ファイルを時間制限を付けて動かし、打ち切りを失敗にする。
 
 ---
 
@@ -318,6 +329,7 @@ public static Func<T> CreateFactory<[DynamicallyAccessedMembers(
 
 - `IsDynamicCodeSupported`: 動的コード生成 API が使えるか(Native AOT で false)
 - `IsDynamicCodeCompiled`: 生成した動的コードがコンパイルされるか(インタープリタ実行環境でも false)。**Emit 高速パスの判定にはこちらを使う**(インタープリタで Emit を走らせると逆に遅くなるため)
+- `PublishAot=true` のプロジェクトを `dotnet run` した状態(JIT は動くが動的コードは無効)と発行した Native AOT は、どちらのプロパティも false で区別できない。JIT の有無は `JitInfo.GetCompiledMethodCount()` で見る(Native AOT だけ 0。ReadyToRun で発行したアプリも 0 にならない)。前者では Invoker 系が通常の JIT の約 10 倍遅くなる(GEN-03)
 - トリマーは `IsDynamicCodeSupported` の分岐を AOT ビルド時に定数畳み込みし、到達不能な Emit パスを削除できる
 
 **二重パスが本当に必要かの判断(実測):** GEN-01 の測定では、Emit の最良形(Holder フィールドターゲット 4.23 ns)はコンパイル済みコード(3.77 ns)に肉薄しており、**Source Generator の直書き生成コードは Emit 側と同等性能を AOT 安全に出せる**([GEN-01-EmitStrategy.md](../benchmarks/results/GEN-01-EmitStrategy.md) / [generated-code-patterns.md](generated-code-patterns.md))。二重パスを組む価値があるのは「ビルド時に生成できない動的シナリオ」(利用者コードに触れない実行時型合成など)に限られる。

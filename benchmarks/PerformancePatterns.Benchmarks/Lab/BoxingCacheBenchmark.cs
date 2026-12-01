@@ -62,6 +62,16 @@ public class BoxingCacheBenchmark
         return Unbox(sink);
     }
 
+    public static void Verify()
+    {
+        var benchmark = new BoxingCacheBenchmark();
+        benchmark.Setup();
+        if (benchmark.DirectBoxing() != benchmark.CachedBox())
+        {
+            throw new InvalidOperationException("Verify failed. BoxingCache");
+        }
+    }
+
     private static int Unbox(object?[] boxed)
     {
         var total = 0;

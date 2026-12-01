@@ -12,6 +12,7 @@
 - ベンチマークを介さず単発で生成コードを見たい場合は、環境変数 `DOTNET_JitDisasm="メソッド名"` を設定して実行すると JIT アセンブリが標準出力に出る(Release ビルド + `DOTNET_TieredCompilation=0` 併用で最終コードを直接確認)
 - **既定は最新ランタイム(net11.0)単独で測定する**。複数ランタイム並走は「世代で効果が変わるか」自体を問う検証(境界チェック除去イディオム、uint キャスト小細工のように新世代で消える最適化)に限定して使う
 - **性能の判断は .NET 10 以降でのみ行う。** 対応ターゲットが `net11.0;net10.0` になったため、net9 以前は考慮事項から外す。過去に net8 / net9 で測った結果は記録として残すが、新規の判定材料にはしない(世代比較も net10 と net11 の間で行う)
+- **BDN はベンチが失敗しても終了コード 0 で終わる。** 走らせたら `--list flat` の一覧と結果のファイル(`*-report-github.md`)を突き合わせ、抜けた行・`NA` の行がないか確かめる
 
 ```csharp
 public class BenchmarkConfig : ManualConfig
@@ -65,6 +66,8 @@ dotnet run -c Release -- --filter "*TypeKeyBenchmark*" --runtimes nativeaot11.0 
 
 **速度ではなく前提を確認する場合:** 正しさのテストでは前提の破綻を隠してしまうことがある。TYP-07 は型ハンドルがポインタ整列であることを根拠に右 3 ビットシフトするが、仮にこれが成立しなくなってもルックアップは正しいまま(挿入時と探索時に同じシフトを掛けるため)で、潰れるのはバケット分布だけである。この種の前提は `PublishAot=true` で publish した native バイナリを直接実行して確認する。なお `PublishAot=true` のプロジェクトに対する `dotnet run` は**依然として JIT 実行**である点に注意 — このプロパティは機能スイッチを切り替えるため `RuntimeFeature.IsDynamicCodeCompiled` が既に `false` を返し、AOT 判定を自前で書くと嘘をつく。`bin/Release/<tfm>/<rid>/publish/<name>.exe` を直接実行すること。
 
+**`PublishAot` のプロジェクトの `dotnet run` は、速さも JIT・NativeAOT のどちらとも違う。** GEN-03 の引数なしの生成では、Invoker 系が通常の JIT の約 10 倍、NativeAOT の 4〜6 倍になった。BDN の InProcess は起動したプロセスの構成でしか測れないので、この構成は `PublishAot=true` の一時のハーネスを `dotnet run` し、`InProcessNoEmitToolchain` のジョブで測った。`Main` で `RuntimeFeature.IsDynamicCodeCompiled == false` と `JitInfo.GetCompiledMethodCount() > 0` を確かめ、外れたら止める。この構成と NativeAOT は `RuntimeFeature` の値が同じで、見分けるには `JitInfo.GetCompiledMethodCount()`(NativeAOT だけ 0)を使う
+
 ## ⚠️ 測定を無意味にする落とし穴
 
 ### 1. 最適化による測定対象の消滅
@@ -87,6 +90,8 @@ Debug.Assert(string.IsInterned(probe) is null || !ReferenceEquals(string.IsInter
 **BenchmarkDotNet 組み込みの `[ReturnValueValidator(failOnError: true)]` との使い分け:** クラス内の全ベンチマークが**同じ値**を返すなら、この属性を付けるだけで戻り値の不一致を実行前に検出できる(`Equals` 比較、`void` メソッドは対象外)。本カタログが自前の `Verify()` を使うのは、hit / miss(`TypeKeyBenchmark` の 496 と 0)のように**期待値が異なるメソッドが同居**し、さらに返り値に出ない内部状態(表の全キーが存在するか等)も検証したいため。同値クラスには属性を併用してよい
 
 **結果が等しいことは、形が等しいことを意味しない。** `Verify()` では「基準だけ呼び出し方が違う」ことは検出できない。LAB-ColumnMatch では基準が JIT にインライン展開される直接呼びで、対抗形はすべて要素ごとに `Func<string,int>` を経由していた — その差は**要素あたり 1.9〜2.2 ns** で、測ろうとしていた差より大きく、結論を反転させた(対抗形が 3.0〜3.6 倍遅いと読めたが、実際は 1.17〜1.19 倍だった)。比率を読む前に、全バリアントが同じ呼び出し形(デリゲート有無、インライン化の結果)を払っているか確認する。直し方は**基準を同じハーネス経由でもう 1 本追加する**ことで、ハーネスを外すことではない。
+
+**登録した件数も `Verify()` で確かめる。** 捕捉しないラムダはループの中で書いても同じインスタンスになる(コンパイラがキャッシュする)。同じ参照を 1 件にまとめる登録の API に 10 回登録しても 1 件で、「n 個のハンドラー」のつもりの表が 1 個の値になる。n 個を測るなら別々のインスタンスを作り、登録後の件数を確かめる
 
 ### 4. 最良ケースだけの測定
 
@@ -142,6 +147,10 @@ net11 再検証(2026-11-19)で 単一プロセスの測定で net11 が遅く見
 遠い呼び出し形は重いライブラリ経路の中では測定上の差にならない(ArrayPool と Channels は 0 か所と 125 / 693 か所で同じ比率)が、約 1.8 ns の呼び出しを回すだけの細いループでは 5〜11% 遅くなる。
 
 **切り分け手順:** 世代差を報告する前に別プロセスで再測定し、アドレス・ラベル番号・呼び出し形を正規化して逆アセンブリを比較する。コードが一致して符号が再現しなければ差として扱わない。同じランタイムのプロセス間でコードが違う場合は、ホストの環境変数に `DOTNET_TieredPGO=0` を設定して再測定する(`--envVars` はコマンドラインで作ったジョブにだけ効き、`[MediumRunJob]` 属性のジョブには効かない)。不採用手法としては [rejected-patterns.md](rejected-patterns.md) の R-24 に記録している。
+
+### 12. in-process で比を取る
+
+`--inProcess`(InProcessEmitToolchain)はホストのプロセスの中で測る。STK-05 の `BoxingCacheBenchmark` は同じ機械の out-of-process で 0.69 / 0.77 倍、in-process で 0.56 倍になった(割り当ての 24 B / 0 B は同じ)。カタログの数字は out-of-process(`BenchmarkConfig` にツールチェーンを指定しない)で取り、in-process の結果とは比べない。
 
 ## ⚖️ 判断基準
 
@@ -240,10 +249,10 @@ DOTNET_TieredCompilation=0 DOTNET_JitDisasm="*MethodName*" ./app.exe
 | R-04 foreach / for(配列・Span) | 配列 2 形式は 212.4 vs 212.6 ns、Span 4 形式は 0.5 ns 以内 | **命令列一致**(配列 32 B / Span 54 B) | ❌ **差なし**。可読性で選ぶ |
 | R-04 配列をフィールド経由で回す for | x86-64-v4 で 1.13 倍、**信頼区間非重複**(x86-64-v3 では 2.20 倍) | **別物**(境界チェック残存・参照再ロード 67 B) | ✅ **実差**。ただし倍率はコア依存。参照はローカルへ退避する |
 | STK-03 単相 `IEnumerable<int>` の foreach(.NET 10) | 配列直接の 1.09 倍(234 vs 214 ns) | 列挙子がスタック化(0 B、コード 206 B) | ✅ **前提の変化**。多相は 8.9 倍・36 B に戻る |
-| DSP-04 ループ内キャプチャ(.NET 10) | 8.18 倍(257.0 vs 31.4 ns)、static + TState は 0.74 倍 | **消去せず**(88 B/反復のまま、反復ごとに `CORINFO_HELP_NEWSFAST` × 2) | ❌ **指針不変**。static + TState のみ 0 B。公式記事の消去は 2 機とも再現せず |
+| DSP-04 ループ内キャプチャ(.NET 10) | 8.18 倍(257.0 vs 31.4 ns)、static + TState は 0.74 倍 | **消去せず**(88 B/反復のまま、反復ごとに `CORINFO_HELP_NEWSFAST` × 2) | ❌ **指針不変**。状態を渡して 0 B は static + TState のみ。ループの中で作る形では公式記事の消去は 2 機とも再現せず。ループの前で 1 回作って同じメソッドで呼ぶ形はデリゲートが消える(24 B、表示クラスだけ) |
 | R-09 Int32 デコード: Cast vs ポインタ | Cast 0.30 / ポインタ 0.35(215.2 vs 249.0 ns、信頼区間非重複。x86-64-v3 では 0.26 / 0.52) | Cast 54 B / ポインタ 97 B(内側ループ 5 vs 6 命令、ポインタは `movsxd` が依存チェーンに乗る) | ✅ **Cast が速い**(1.16 倍、x86-64-v3 では 2 倍)。外部報告のポインタ優位(0.19)は 2 機とも再現せず |
 | R-15 別シーケンスの Length を添字に | Span 1.09 倍(337.7 vs 309.1 ns、x86-64-v3 では 2.05 倍) | string/配列は消える(22 B)、**Span は残る**(48 B、RNGCHKFAIL)— 2 機で同一 | ✅ **非対称を確認**。ホットパスは string/配列で受ける |
-| R-22 Ankerl 方式 vs Dictionary | 探索 1.48 倍遅い(5.82 vs 3.93 μs、同一ハッシュでも 1.48 倍)、ミス 1.58 倍、構築 1.21 倍、いずれも信頼区間非重複(x86-64-v3 でも 1.26〜1.66 倍) | — | ❌ **不採用**。基準値の外れ値が 3.8 倍の正体。2 機で符号一致 |
+| R-22 Ankerl 方式 vs Dictionary | 探索 1.48 倍遅い(5.82 vs 3.93 μs。同じランダム化のハッシュにすると Ankerl が 0.85 倍で、差の大半はハッシュ)、ミス 1.58 倍、構築 1.21 倍、いずれも信頼区間非重複(x86-64-v3 でも 1.26〜1.66 倍) | — | ❌ **不採用**。基準値の外れ値が 3.8 倍の正体。2 機で符号一致 |
 | R-23 InlineList(収まる / 溢れる) | 収まれば 0.49 倍(4.3 vs 8.8 ns)/ 溢れると容量指定 List に 1.76 倍負け(44.1 vs 25.0 ns)、いずれも信頼区間非重複(x86-64-v3: 0.35 倍 / 1.62 倍) | 0 B / 240 B(容量指定 List は 184 B) | ❌ **不採用**。勝てる条件(上限既知)では STK-08 で足りる。スピル時の負けは 2 機で再現 |
 | R-04 `List<T>` を添字 for で回す | x86-64-v4 で 1.29 倍、**信頼区間非重複**(x86-64-v3 では誤差内) | **別物**(索引形は 1 ステップに境界チェックが **2 本**、Count と配列、72 vs 71 B) | ✅ **実差**。倍率はコア依存。foreach か `CollectionsMarshal.AsSpan`(0.85 倍)を選ぶ |
 | R-10 インスタンス readonly フィールド | 0.006〜0.016 ns で測定不能 | 読み出しは**オフセット以外同一**(4 B) | ❌ **差なし**(インスタンス readonly は JIT 最適化に寄与しない) |
@@ -341,7 +350,7 @@ DOTNET_TieredCompilation=0 DOTNET_JitDisasm="*MethodName*" ./app.exe
 
 | # | .NET 11 の変更 | 影響する記述 | 測るもの | 書き換え条件 | 結果(HX 370・2026-11-18) |
 |---|---|---|---|---|---|
-| D1 | `<Features>runtime-async=on</Features>` で async の下位変換を C# コンパイラでなく JIT が担当。2 層チェーン 21.2 → 6.2 ns・144 → 0 B、10 層の例外伝播 0.30 倍、バイナリ 0.52 倍 | ASY-01(async 消去)、ASY-05(ValueTask)、ASY-04 | 既存の ASY-01 / ASY-05 ベンチをフラグ on / off の 2 Job で再測 | on で `return await` の確保が消えるなら ASY-01 を「フラグ off または net10 以前向け」に条件付け。`ValueTask` を選ぶ動機(同期完了時の確保回避)も再判定 | ✅ 変化(オプトイン) — on で `return await` が 6.77 ns・73 B → 2.49 ns・0 B、Task / ValueTask の確保差も消える。off(既定)は不変。net10 は SYSLIB5007 でビルド不可。ハーネスも runtime-async になるため Code Size は取れない → [ASY-01](../benchmarks/results/ASY-01-AsyncElision.md) / [ASY-05](../benchmarks/results/ASY-05-ValueTask.md) |
+| D1 | `<Features>runtime-async=on</Features>` で async の下位変換を C# コンパイラでなく JIT が担当。2 層チェーン 21.2 → 6.2 ns・144 → 0 B、10 層の例外伝播 0.30 倍、バイナリ 0.52 倍 | ASY-01(async 消去)、ASY-05(ValueTask)、ASY-04 | 既存の ASY-01 / ASY-05 ベンチをフラグ on / off の 2 Job で再測 | on で `return await` の確保が消えるなら ASY-01 を「フラグ off または net10 以前向け」に条件付け。`ValueTask` を選ぶ動機(同期完了時の確保回避)も再判定 | ✅ 変化(オプトイン) — on で `return await` が 6.77 ns・73 B → 2.49 ns・0 B、Task / ValueTask の確保差も消える。off(既定)は不変。net10 は SYSLIB5007 でビルド不可。ハーネスも runtime-async になるため Code Size は取れない。ライブラリの `lib/net11.0` は Mono(Blazor WebAssembly)で `PlatformNotSupportedException` になる(①③は動く)。効いたかは 0x2000 の付いたメソッドを PEReader で数える(値の大文字小文字違いと `-p:Features` だけの増分ビルドは警告なしで 0)。環境変数 `Features` は子のビルドにも効く。呼ぶ側と呼ばれる側の組み合わせは、同じソースを off と on に固定した 2 つずつのプロジェクト(`PerformancePatterns.RuntimeAsync.CallerOff` / `CallerOn` / `CalleeOff` / `CalleeOn`、名前空間は定数で分ける)にして、1 つのプロセスで 4 通りを測る(ASY-09) → [ASY-01](../benchmarks/results/ASY-01-AsyncElision.md) / [ASY-05](../benchmarks/results/ASY-05-ValueTask.md) |
 
 #### E. コアライブラリ API の追加 — 自前実装を BCL へ置き換える
 
@@ -390,8 +399,8 @@ DOTNET_TieredCompilation=0 DOTNET_JitDisasm="*MethodName*" ./app.exe
 | パターン | ベンチマーク | 測定時の注意 | 結果(HX 370・net11) |
 |---|---|---|---|
 | MEM-06 | `ArrayRangeCopyBenchmark`(`TotalBytes` = 64 KB / 1 MB)・`ArraySliceStyleBenchmark` | gen2 GC の回数が主眼。1 MB では**写し元と写し先の 4096 での剰余差**で 1 回の `CopyTo` が 2 倍動く(落とし穴 10 と同種)ので、`Gen2Collections` 列も記録する | ✅ 有効 — 1 MB で 74.1 → 23.0 µs(0.31 倍)、gen2 GC は 1,000 回あたり 176 → 0 回。2 回測って 1 MB の行は 1.5 % 以内で一致し、剰余差の揺れは出なかった → [MEM-06](../benchmarks/results/MEM-06-ArrayRangeCopy.md) |
-| TYP-08 | `CacheLookupOrderBenchmark`・`TypeMetadataLookupBenchmark` | `LookupFirstCapturingLambda` が**ヒット経路でも確保する**ことが要点。確保が 0 B に見えたら Tier1 のエスケープ解析が働いているので、`[MethodImpl(NoInlining)]` 版も足して切り分ける | ✅ 有効 — ヒット 33.4 ns・368 B → 4.15 ns・0 B。捕捉ラムダはヒットでも 32 B 残り、Tier1 でも消えない(NoInline 版は不要だった)。`Nullable.GetUnderlyingType` は net11 で確保しなくなり、キャッシュが効くのは net10 だけ → [TYP-08](../benchmarks/results/TYP-08-CacheLookupOrder.md) |
+| TYP-08 | `CacheLookupOrderBenchmark`・`TypeMetadataLookupBenchmark`・`InterfaceProbeBenchmark` | `LookupFirstCapturingLambda` が**ヒット経路でも確保する**ことが要点。確保が 0 B に見えたら Tier1 のエスケープ解析が働いているので、`[MethodImpl(NoInlining)]` 版も足して切り分ける | ✅ 有効 — ヒット 33.4 ns・368 B → 4.15 ns・0 B。捕捉ラムダはヒットでも 32 B 残り、Tier1 でも消えない(NoInline 版は不要だった)。`Nullable.GetUnderlyingType` は net11 で確保しなくなり、キャッシュが効くのは net10 だけ。インターフェースのない型の `GetInterfaces` は 0 B で、キャッシュの方が遅い(2.6 vs 3.2 ns、net10 も同じ)。型引数で引けるなら総称の静的クラスは net11 でも 0.80 ns で、毎回(2.5 ns)より速い → [TYP-08](../benchmarks/results/TYP-08-CacheLookupOrder.md) |
 | SEQ-06 | `StreamOverrideBenchmark` | 既定の非同期はスレッドプールを通るため、**他プロセスの負荷で大きく揺れる**。負荷のない状態で測る | ✅ 有効 — 5 系統すべて信頼区間非重複(`WriteAsync` 0.014 倍、`ReadByte` 0.13 倍)。無負荷で測定。`sealed` のクラスを BDN が拒否していた(終了コードは 0)ので直してから測った → [SEQ-06](../benchmarks/results/SEQ-06-StreamOverride.md) |
-| GEN-03 | `ReflectionConstructBenchmark`・`ReflectionAccessorBenchmark` | **JIT と NativeAOT の両方**で測る(AotHarness に登録済み)。`SetValue` の差は CoreCLR では出ず、AOT でだけ出る | ✅ 有効 — 型つきデリゲートが JIT 0.32〜0.34 倍、AOT 0.18〜0.20 倍。`SetValue` の 32 B は AOT でだけ出た。Invoker の利得は AOT で小さい(0.65〜0.86 倍) → [GEN-03](../benchmarks/results/GEN-03-ReflectionInvoke.md) |
+| GEN-03 | `ReflectionConstructBenchmark`・`ReflectionAccessorBenchmark`・`ReflectionCreateBenchmark`・`ReflectionMethodBenchmark`・`ReflectionVoidMethodBenchmark` | **JIT と NativeAOT の両方**で測る(AotHarness に登録済み)。`SetValue` の差は CoreCLR では出ず、AOT でだけ出る | ✅ 有効 — 型つきデリゲートが JIT 0.32〜0.34 倍、AOT 0.18〜0.20 倍。`SetValue` の 32 B は AOT でだけ出た。Invoker の利得は AOT で小さい(0.65〜0.86 倍)。引数なしのメソッドも Invoker が JIT 0.83〜0.92 倍・AOT 0.85〜0.87 倍、getter は JIT 0.87 倍・AOT 同等。引数なしの生成は構成で順位が入れ替わる(NativeAOT で `Activator.CreateInstance(Type)` が `ci.Invoke` の 3.5 倍、`PublishAot` のプロジェクトの `dotnet run` で Invoker 系が JIT の約 10 倍) → [GEN-03](../benchmarks/results/GEN-03-ReflectionInvoke.md) |
 | STK-11 | `ScopeBoxingBenchmark` | 同期の `using` は Tier1 で 0 B になるのが期待値。**`BoxedScopeAsync` と `BoxedScopeNoInline` で 24 B が出ること**を確認してから、構造体版と比べる | ✅ 有効 — 同期の `using` は 0 B で命令列も一致(差なし)。NoInline 版で 24 B → 0 B(0.42 倍)、async 版で箱の 24 B が消える → [STK-11](../benchmarks/results/STK-11-ScopeBoxing.md) |
 | COL-08 | `NegativeCacheBenchmark` | 定常状態(`MissWith*`)と初回(`ColdMisses*`)は**別の判断軸**。初回が重くなる側の数値も本文へ残す | ⚖️ 条件付き — 定常は 63.1 → 4.4 ns(0.07 倍)、初回は 1.87 倍・13,168 B。同じキーを 2 回引けば元が取れる。キーの集合が閉じていることが条件 → [COL-08](../benchmarks/results/COL-08-NegativeCache.md) |

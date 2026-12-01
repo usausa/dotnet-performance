@@ -125,4 +125,19 @@ public class EnumerableEscapeBenchmark
             public bool MoveNext() => ++index < items.Length;
         }
     }
+
+    public static void Verify()
+    {
+        const long sum1024 = 1024L * 1023L / 2L;
+        var benchmark = new EnumerableEscapeBenchmark();
+        benchmark.Setup();
+        if ((benchmark.ArrayDirect() != sum1024) ||
+            (benchmark.InterfaceStatic() != sum1024) ||
+            (benchmark.InterfaceMixed() != sum1024) ||
+            (benchmark.InterfaceMixed() != sum1024) ||
+            (benchmark.StructEnumerator() != sum1024))
+        {
+            throw new InvalidOperationException("Verify failed. EnumerableEscape");
+        }
+    }
 }

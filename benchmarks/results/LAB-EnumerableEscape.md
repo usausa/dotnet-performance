@@ -1,5 +1,38 @@
 # LAB: IEnumerable<T> enumeration under .NET 10 conditional escape analysis (STK-03 follow-up)
 
+## NativeAOT (2026-12-01, HX 370)
+
+- Verdict: the 0 B of a monomorphic `IEnumerable<int>` field depends on the JIT's PGO. Under NativeAOT
+  `InterfaceStatic` takes 15.30x of `ArrayDirect` with 32 B (JIT 1.06x, 0 B), and `InterfaceMixed` 19.65x with
+  36 B. `StructEnumerator` stays at 0.99x and 0 B
+
+### EnumerableEscapeBenchmark, JIT and NativeAOT (AotHarness)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.72 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  NativeAOT 11.0      : .NET 11.0.0, X64 NativeAOT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method           | Job                 | Runtime        | Mean       | Error    | StdDev   | Min        | Max        | P90        | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|----------------- |-------------------- |--------------- |-----------:|---------:|---------:|-----------:|-----------:|-----------:|------:|--------:|-------:|----------:|------------:|
+| ArrayDirect      | MediumRun-.NET 11.0 | .NET 11.0      |   222.5 ns |  0.84 ns |  1.21 ns |   220.2 ns |   226.1 ns |   223.9 ns |  1.00 |    0.00 |      - |         - |          NA |
+| InterfaceStatic  | MediumRun-.NET 11.0 | .NET 11.0      |   236.0 ns |  0.94 ns |  1.31 ns |   233.7 ns |   239.4 ns |   237.6 ns |  1.06 |    0.01 |      - |         - |          NA |
+| InterfaceMixed   | MediumRun-.NET 11.0 | .NET 11.0      | 2,210.6 ns | 24.43 ns | 36.57 ns | 2,149.4 ns | 2,282.2 ns | 2,257.7 ns |  9.93 |    0.17 | 0.0038 |      36 B |          NA |
+| StructEnumerator | MediumRun-.NET 11.0 | .NET 11.0      |   221.0 ns |  0.65 ns |  0.91 ns |   219.5 ns |   222.8 ns |   222.3 ns |  0.99 |    0.01 |      - |         - |          NA |
+|                  |                     |                |            |          |          |            |            |            |       |         |        |           |             |
+| ArrayDirect      | NativeAOT 11.0      | NativeAOT 11.0 |   222.8 ns |  0.60 ns |  0.87 ns |   221.0 ns |   224.6 ns |   223.9 ns |  1.00 |    0.00 |      - |         - |          NA |
+| InterfaceStatic  | NativeAOT 11.0      | NativeAOT 11.0 | 3,409.5 ns | 13.53 ns | 19.83 ns | 3,380.3 ns | 3,449.4 ns | 3,434.7 ns | 15.30 |    0.11 | 0.0038 |      32 B |          NA |
+| InterfaceMixed   | NativeAOT 11.0      | NativeAOT 11.0 | 4,379.3 ns | 46.13 ns | 69.05 ns | 4,277.1 ns | 4,540.1 ns | 4,471.6 ns | 19.65 |    0.31 |      - |      36 B |          NA |
+| StructEnumerator | NativeAOT 11.0      | NativeAOT 11.0 |   221.3 ns |  0.78 ns |  1.15 ns |   219.3 ns |   224.1 ns |   222.4 ns |  0.99 |    0.01 |      - |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged. Every row matches between net10 and net11 within the intervals

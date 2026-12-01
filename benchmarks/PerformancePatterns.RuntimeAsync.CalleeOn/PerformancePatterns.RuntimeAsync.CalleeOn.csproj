@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Features>runtime-async=on</Features>
+    <DefineConstants>$(DefineConstants);RUNTIME_ASYNC_ON</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\PerformancePatterns.RuntimeAsync.Shared\Callee.cs" Link="Callee.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PerformancePatterns.RuntimeAsync.CalleeOff\PerformancePatterns.RuntimeAsync.CalleeOff.csproj" />
+  </ItemGroup>
+
+</Project>

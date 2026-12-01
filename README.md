@@ -125,6 +125,8 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [ASY-05](#-asy-05-valuetask--ivaluetasksource) | ValueTask / IValueTaskSource | Fewer allocations on async completion paths | ✅ | [Verified](benchmarks/results/ASY-05-ValueTask.md) |
 | [ASY-06](#-asy-06-single-loop-scheduler) | Single-loop scheduler | Avoid a proliferation of timers | ✅ | [Verified](benchmarks/results/ASY-06-SchedulerPrimitive.md) |
 | [ASY-07](#-asy-07-streaming-io) | Streaming I/O | Avoid buffering everything | ✅ | [Verified](benchmarks/results/ASY-07-StreamBuffering.md) |
+| [ASY-08](#-asy-08-awaiting-cancellation-without-an-exception) | Awaiting cancellation without an exception | SuppressThrowing and IsCanceled | ✅ | [Verified](benchmarks/results/ASY-08-AwaitCanceled.md) |
+| [ASY-09](#-asy-09-where-to-use-runtime-async) | Where to use runtime-async | Use, not yet, no change | ✅ | [Verified](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md) |
 | [CON-01](#-con-01-one-shot-guards-with-interlocked) | Interlocked one-shot guard | Lock-free run-once for Dispose and initialization | ✅ | [Verified](benchmarks/results/CON-01-DisposeGuard.md) |
 | [CON-02](#-con-02-reference-counting-for-pinned-resources) | Reference counting for pinned resources | Batch retains per run; deterministic release | ✅ | [Verified](benchmarks/results/CON-02-RefCount.md) |
 | [CON-03](#-con-03-false-sharing-and-cache-line-padding) | False sharing padding | Separate concurrent counters onto cache lines | ✅ | [Verified](benchmarks/results/CON-03-FalseSharing.md) |
@@ -132,7 +134,7 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [DAT-01](#️-dat-01-optimizing-column-resolution-in-db-access) | Optimized column resolution for DB access | Ordinal caching and single-pass column resolution | ✅ | [Verified](benchmarks/results/DAT-01-OrdinalResolve.md) |
 | [GEN-01](#-gen-01-strategies-for-fast-emit-generated-code) | Speed strategies for Emit-generated code | Inlining of generated delegates and similar | ❌ | [Verified](benchmarks/results/GEN-01-EmitStrategy.md) |
 | [GEN-02](#-gen-02-designing-source-generator-output) | Designing Source Generator output | Guide to what to generate for speed | ✅ | [Guide](docs/generated-code-patterns.md) |
-| [GEN-03](#-gen-03-reflection-invocation-without-the-argument-array) | Reflection invocation without the argument array | Remove the `object?[]` of the AOT path with an invoker | ✅ | [Verified](benchmarks/results/GEN-03-ReflectionInvoke.md) |
+| [GEN-03](#-gen-03-reflection-invocation-without-the-argument-array) | Reflection invocation without the argument array | Remove the `object?[]` of the AOT path with an invoker; parameterless creation ranks differently per configuration | ✅ | [Verified](benchmarks/results/GEN-03-ReflectionInvoke.md) |
 
 ## 💾 MEM: Memory access optimization
 
@@ -215,6 +217,7 @@ for (var i = 0; i < entries.Length; i++)
 **Caveats:**
 
 - Not receiving with `ref var` reintroduces a struct copy and can be counterproductive
+- To loop over an array parameter, a `for` that reads the element's fields through the index is the shortest (29 B at Tier1, and ReSharper's `ForCanBeConvertedToForeach` does not fire on it). `foreach (ref readonly var x in array.AsSpan())` gets no inspection either, `ParameterTypeCanBeEnumerable` included, but grows the code to 58 B (`foreach` is 38 B; with 16-byte elements no form copies the element to the stack)
 - Adding ArrayPool alone while keeping class elements does not help (the per-element allocation remains). It only works together with the switch to structs
 - Advanced form: a flat layout where a hash table stores the first element inline in a struct slot and puts only overflow elsewhere (at a stride within the same array, for example). It cuts pointer chasing further, but the gain is on the order of a few percent and shows up on collision access
 
@@ -496,7 +499,7 @@ foreach (var line in text.SplitLines())
 
 **Implementation in this repo:** [BatchExtensions.cs](src/PerformancePatterns/Seq/BatchExtensions.cs) (SEQ-03 chunking implemented with a struct enumerator) / [Tests](tests/PerformancePatterns.Tests/Seq/BatchTest.cs) / [Results](benchmarks/results/SEQ-03-Batch.md)
 
-**Re-verified on net11 (net11 / net10, x86-64-v4):** a monomorphic `IEnumerable<int>` field is 0 B and 1.05-1.06x of the array on both generations, and alternating concrete types are 10.3x and 36 B on both, so **net11 changes nothing here**. `foreach` over `ReadOnlyCollection<T>` still allocates 32 B on net11 (R-04), so the scope of this pattern stays as it is. → [Results](benchmarks/results/LAB-EnumerableEscape.md)
+**Re-verified on net11 (net11 / net10, x86-64-v4):** a monomorphic `IEnumerable<int>` field is 0 B and 1.05-1.06x of the array on both generations, and alternating concrete types are 10.3x and 36 B on both, so **net11 changes nothing here** (with the JIT's PGO; under Native AOT a monomorphic field is 15.3x and 32 B). `foreach` over `ReadOnlyCollection<T>` still allocates 32 B on net11 (R-04), so the scope of this pattern stays as it is. → [Results](benchmarks/results/LAB-EnumerableEscape.md)
 
 **Measured (net10 / x86-64-v4, from the SEQ-03 measurements):** foreach over a struct enumerator runs at 0.63-0.74x of `Enumerable.Chunk` (which goes through IEnumerator), with zero allocation and 1/12 to 1/16 the code size.
 
@@ -511,7 +514,7 @@ foreach (var line in text.SplitLines())
 | `IEnumerable<int>` field (alternating `int[]` / `List<int>`) | **1,904 ns** | **36 B** | 657 B |
 | struct enumerator (this pattern) | 218 ns | 0 B | 55 B |
 
-But **the moment it becomes polymorphic it is back to about 9x and allocating**. STK-03's value has shifted to "zero allocation and direct calls guaranteed regardless of what PGO observes, polymorphic or not". Keep the struct enumerator as the default when designing your own types' APIs; on the consuming side, **enumerator allocation over someone else's `IEnumerable<T>` is no longer a concern at a monomorphic site**. → [Results](benchmarks/results/LAB-EnumerableEscape.md)
+But **the moment it becomes polymorphic it is back to about 9x and allocating**. Native AOT, which has no PGO, gives 15.3x and 32 B even at a monomorphic site. STK-03's value has shifted to "zero allocation and direct calls guaranteed regardless of what PGO observes, polymorphic or not". Keep the struct enumerator as the default when designing your own types' APIs; on the consuming side, **enumerator allocation over someone else's `IEnumerable<T>` is no longer a concern at a monomorphic site**. → [Results](benchmarks/results/LAB-EnumerableEscape.md)
 
 **Return `Current` as `ref readonly` when the elements are structs:** when the loop body hands the element to a method (`Consume(in entry)`, 64-byte elements), an `Entry Current` copies 64 bytes to the stack on every iteration before passing them on (one `vmovdqu32 zmm` pair, 121 B on x86-64-v4; `vmovdqu` ×4, 124 B on x86-64-v3). A `ref readonly Entry Current` passes the array slot address as is (`lea rcx,[rsi+rcx+10]`, 81 B) and compiles to the same instruction sequence as `foreach (ref readonly var e in span)` and `for` + `ref readonly` local. **The time difference is core-dependent**: **0.80x** on x86-64-v3 (1.27 vs 1.62 ns per element), but on x86-64-v4 the single AVX-512 copy hides under the `Consume` call — the by-value form runs at 1.21 ns and the three ref forms land at 1.19-1.32 ns (the 10% placement spread of one and the same instruction sequence), so there is no time difference. The reason to adopt it is not time but that the per-iteration copy disappears from the generated code. A body that only reads one field copies nothing either way (R-04), so this pays off when elements are passed by reference or are large and multi-field. Callers write `foreach (ref readonly var x in ...)`, and a plain `foreach (var x in ...)` still compiles (the copy becomes the caller's choice). → [LAB-RefEnumerator](benchmarks/results/LAB-RefEnumerator.md)
 
@@ -639,6 +642,7 @@ value.Count++;
 - Passing a value type to an `object` parameter (`string.Format` / `string.Concat` / legacy loggers / non-generic APIs such as `ArrayList`)
 - Binding a delegate to a struct method
 - The non-generic `Enum.Parse` on enums, and comparisons that go through the default `GetHashCode` / `Equals(object)` implementations of value types
+- `Enum.ToString()` (boxes the value, 24 B; a defined name is reused, a [Flags] combination also builds a string, 72 B; for the name alone `Enum.GetName` (defined values only) or `Enum.TryFormat` allocates 0 B) → [Results](benchmarks/results/STK-05-BoxingCache.md)
 - Expanding value types into `params object[]` (avoidable with C# 13 `params ReadOnlySpan<T>`)
 
 **Measured (net10 / x86-64-v4, storing -1/0/1 into an object[]):** direct boxing costs 3.68 ns + 24 B per call, while the pre-cached switch is **2.54 ns / 0 B (0.69x)** — the cache wins on both time and allocation here. The branch-vs-allocation balance is CPU-dependent (a pointer-bump alloc can outpace the switch on some cores), but the GC-pressure removal holds regardless, so adopt it on long-lived, high-frequency paths. Non-escaping boxes are already stack-allocated by the JIT, so the target is strictly "known values that escape". → [Results](benchmarks/results/STK-05-BoxingCache.md)
@@ -675,6 +679,8 @@ Span<byte> buffer = stackalloc byte[size];
 **Use cases:** Every initial buffer allocation in BUF-03 / BUF-05 / TXT-02.
 
 **Caveats:** Aim for a constant of roughly 256-512 bytes, and avoid allocating inside recursion or loops (stack usage is per call).
+
+**When `new byte[N]` is enough:** an array of constant length that stays in the method is put on the stack by the JIT from net10 (0 B at 16, 64 and 256 B, the same time as stackalloc). But **passing it to a callee that is not inlined allocates 40-280 B**. Under Native AOT, passing it to a small helper that the JIT would inline was enough to allocate. Keep `stackalloc` when the buffer goes to a callee or the code ships AOT. → [Results](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark)
 
 ---
 
@@ -1051,6 +1057,8 @@ ParsePacket(owner.Span);
 
 **Effect:** The overwhelming majority of calls (small sizes) become fully allocation-free, and large sizes carry zero GC pressure. This is the general form of BUF-03 (write-specialized) and TXT-02 (string-specialized).
 
+**Do not turn the small tier back into `new T[N]`:** the JIT can put a small constant-length array on the stack (STK-06), but it allocates when the callee taking the `Span` is not inlined (40-280 B at 16-256 B). Native AOT inlines less, and passing it to a small helper was enough to allocate. Keep the stackalloc tier.
+
 **AOT:** ✅ No issues
 
 **Example:**
@@ -1377,10 +1385,10 @@ public ref struct SpanTokenizer<T> where T : IEquatable<T>
 
 **Effect:**
 
-- The JIT evaluates `typeof(T)` comparisons as compile-time constants and deletes the untaken branches outright. Lining up 10 branches barely adds any cost (measured: 2.20ns vs 2.38ns)
+- The JIT evaluates `typeof(T)` comparisons as compile-time constants and deletes the untaken branches outright. Lining up 10 branches barely adds any cost (1.22 vs 1.21 us for 1,024 calls with `T = int`). **This holds for a value-type `T` only.** A reference-type `T` runs in shared code, so the `typeof(T)` comparisons stay at runtime and 10 branches cost 1.56x (the same reason as JIT-06)
 - Boxing-based conversions such as `Convert.ChangeType` (measured: 3.39ns + 24B) are avoided completely
 
-**AOT:** ✅ No issues (value types are fully specialized under AOT too, so the same folding happens)
+**AOT:** ✅ No issues (value types are fully specialized under AOT too, so the same folding happens; a reference-type `T` is not folded under AOT either, 1.96x with 10 branches)
 
 **Example:**
 
@@ -1403,7 +1411,7 @@ public static T Convert<T>(int value)
 
 **Use cases:** Type-conversion layers; primitive specialization in serializers and formatters.
 
-**Measured (net10 / x86-64-v4, summing int[1024]):** The generic version with typeof(T) branches runs 212.4 ns vs. 213.7 ns for a hand-written int version — **the branches cost nothing** (code size 35 vs 32 B, essentially identical: the JIT folds `typeof(T) == typeof(int)` to a constant per instantiation and removes the branch). Correctness of the fallback path is confirmed by Verify. → [Results](benchmarks/results/JIT-03-TypeofBranch.md)
+**Measured (net10 / x86-64-v4, summing int[1024]):** The generic version with typeof(T) branches runs 212.4 ns vs. 213.7 ns for a hand-written int version — **the branches cost nothing** (code size 35 vs 32 B, essentially identical: the JIT folds `typeof(T) == typeof(int)` to a constant per instantiation and removes the branch). Correctness of the fallback path is confirmed by Verify. With a reference-type `T` (a sealed class) passed to a generic method that is not inlined, 10 branches take 1.90 us against 1.29 us for one (1,024 calls; the same on net10). → [Results](benchmarks/results/JIT-03-TypeofBranch.md)
 
 **Related finding:** Caching `typeof(X)` in a `static readonly Type` field is pointless (the JIT turns `typeof` itself into a constant; measurements show identical time and code size). Prefer readability.
 
@@ -1418,7 +1426,7 @@ public static T Convert<T>(int value)
 **Effect:**
 
 - The hot method gets smaller, making the JIT's inlining decision more likely to go your way
-- Methods containing `throw` are never inlined, so moving the throw into a helper makes the hot side inlinable
+- A method containing `throw` is still inlined by the JIT (a `hasValue ? value : throw new X()` getter, net10 and net11). What a helper buys is **not duplicating the exception construction into each caller** (the caller's loop goes 104 B → 63-69 B) and **inlining under Native AOT** (AOT does not inline the getter with the `throw` written in place, but does inline the helper forms). Under the JIT all three take the same time (229-231 ns). Under AOT `if (!hasValue) { Throw(); } return value;` reads 1.09x and `? : Throw()` 1.86x from its branch layout, so call the helper behind an `if`
 - **That rationale does not apply to methods marked `[MethodImpl(AggressiveInlining)]`.** Inlining is forced there, so whether it is allowed never comes up; the benefit comes from something else — **the exception construction stops being duplicated into every call site**. Even for an `[AggressiveInlining]` argument-validation wrapper, separating the throw takes the call site from **125 B to 81 B (−35%)** and the time from 1.219 to 1.160 ns (0.95x, non-overlapping confidence intervals). **A rationale that does not apply is not a reason to skip the pattern**
 - The same design used by the BCL's ThrowHelper and `ArgumentNullException.ThrowIfNull`
 
@@ -1668,7 +1676,7 @@ Multicast degrades roughly in proportion to the subscriber count, while the arra
 
 **Effect:**
 
-- A lambda that captures outer variables can allocate a display class plus a delegate (per call inside loops and on hot paths). With `static`, an accidental capture becomes a compile error, and the compiler caches the delegate for zero allocation
+- A lambda that captures outer variables can allocate a display class plus a delegate (per call inside loops and on hot paths). With `static`, an accidental capture becomes a compile error. The compiler caches the delegate of a non-capturing lambda for zero allocation (the caching comes from not capturing, so it is 0 B without `static` too; `static` forbids the capture and so guarantees it)
 - "Does not depend on outer state" becomes explicit in the signature, which makes review and codegen verification easier
 - The BCL itself provides state-carrying APIs (`ConcurrentDictionary.GetOrAdd(key, factory, state)`, `string.Create(length, state, action)`, `CancellationToken.Register(callback, state)`, `Task.ContinueWith(action, state)`)
 
@@ -1696,12 +1704,15 @@ public T? Find<TState>(TState state, Func<T, TState, bool> predicate) { ... }
 
 **Design guidance:** Codify the sequence "① put `static` on the lambda first → ② if it fails to compile, reconsider whether that state is really needed → ③ if it is, pass it as `TState`". This is the same principle as STK-04 (static local method iterators) applied more broadly; public APIs that take callbacks should always offer a TState overload so callers can follow the rule.
 
-**.NET 10 escape analysis does not change the guidance:** .NET 10 announced stack allocation of delegates that do not escape, but measured in the shape where the delegate is created and invoked inside one method, **no elision happened** (identical allocation counts on x86-64-v4 and x86-64-v3). A lambda capturing a loop-scoped variable still allocates **88 B per iteration (24 B display class + 64 B delegate)** — 5,632 B over 64 iterations, and the generated code keeps two `CORINFO_HELP_NEWSFAST` calls per iteration. Capturing a method-scoped variable is capped at 96 B per call because Roslyn caches the delegate inside the display class. **Only static + TState reaches 0 B.**
+**.NET 10 escape analysis only removes a delegate created before the loop and invoked in the same method:** a delegate created inside the loop and a delegate cached in the display class are not removed (identical allocation counts on x86-64-v4 and x86-64-v3). A lambda capturing a loop-scoped variable still allocates **88 B per iteration (24 B display class + 64 B delegate)** — 5,632 B over 64 iterations, and the generated code keeps two `CORINFO_HELP_NEWSFAST` calls per iteration. Capturing a method-scoped variable is capped at 96 B per call because Roslyn caches the delegate inside the display class. Created once before the loop and only invoked within the same method, **the delegate disappears and its body is inlined into the loop** (the 24 B display class remains). Passing it to a callee that is not inlined keeps it. **Only static + TState reaches 0 B while passing state.** On net11 the delegate is 8 B smaller (80 B per iteration, capped at 88 B).
 
 | Shape | Allocated / call | Note |
 |---|---:|---|
 | Capturing a loop-scoped variable | **5,632 B** (64 iterations × 88 B) | .NET 10 elision did not reproduce (both machines) |
 | Capturing a method-scoped variable | 96 B | Roslyn caches the delegate in the display class |
+| Created once before the loop, invoked in the same method | 24 B | The delegate disappears and its body is inlined into the loop (only the display class remains) |
+| Created before the loop, passed to a callee that is not inlined | 88 B | Passing it keeps the delegate |
+| Non-capturing lambda (no `static`) | 0 B | The caching comes from not capturing |
 | **static lambda + TState** | **0 B** | The compiler caches the delegate statically |
 
 Do not count on future JIT improvements: wherever zero allocation is required, write static + TState. → [Results](benchmarks/results/LAB-DelegateEscape.md)
@@ -1978,7 +1989,7 @@ public static T? Convert<T>(string value)
 
 **Measured:** In the equivalent run (TYP-06), reading a generic static field costs **~0 ns / 6 B of code** (below measurement resolution; the `Dictionary<Type, T>` cache costs 2.7 ns) → [TYP-06-StaticArtifact.md](benchmarks/results/TYP-06-StaticArtifact.md)
 
-**Caveats:** Static constructor initialization runs only once per type, on first use. If you put fallible initialization in it, the `TypeInitializationException` stays cached from then on, so design it to store a fallback value meaning "unsupported" on failure.
+**Caveats:** Static constructor initialization runs only once per type, on first use. If you put fallible initialization in it, the `TypeInitializationException` stays cached from then on, so design it to store a fallback value meaning "unsupported" on failure. Build static member initializers from `typeof(T)` directly rather than from another static member (`IsEnum { get; } = Value.IsEnum;` gets ReSharper's `StaticMemberInGenericType`; `= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` does not).
 
 **The key when a type argument is not available:** with only a runtime value you fall back to a dictionary. For an artifact per enum value (a description string, say), **do not make the key a `(Type, object)` tuple — use the boxed enum value itself** (`Enum.Equals` compares the type as well, so the same numeric value in a different enum does not collide). Reference numbers (Zen 3 machine): one hit went **20.9-27.5 ns → 14.3-15.0 ns**, against **181-1,104 ns / 120-280 B** with no table at all. Keep that one table in a layer below rather than once per consuming library (the same point as the last note of TYP-08).
 
@@ -2150,7 +2161,7 @@ var index = (int)((ulong)key.TypeHandle.Value.ToInt64() >> 3) & mask;
 
 **Goal:** in a factory that caches an artifact per type or member, remove **everything that runs before the lookup** (the reflection used to build the key, the closure of the lambda handed to `GetOrAdd`) so that the hit path is the lookup alone.
 
-- The cache does not help if the reflection in front of it runs on every hit. `Type.GetInterfaces()`, `Type.GenericTypeArguments` and `GetConstructor(Type[])` all **copy an array per call** (`Nullable.GetUnderlyingType` did the same through net10, but no longer allocates on net11, where caching it is slower)
+- The cache does not help if the reflection in front of it runs on every hit. `Type.GetInterfaces()` (on a type that has interfaces; a type without any gets 0 B), `Type.GenericTypeArguments` and `GetConstructor(Type[])` all **copy an array per call** (`Nullable.GetUnderlyingType` did the same through net10, but no longer allocates on net11, where caching it is slower)
 - A lambda that captures a local, as in `GetOrAdd(key, x => Build(key, state))`, has **its display class allocated at method entry**, so the allocation survives even on the path that looks the value up and returns immediately. Passing state to `GetOrAdd(key, static (k, s) => …, state)` removes it
 - Fix the order first — look up, then build on a miss. Making the factory lambda `static` comes second
 
@@ -2168,12 +2179,13 @@ if (cache.TryGetValue(property, out var cached))
 return cache.GetOrAdd(property, static (key, state) => Build(key, FindHolder(state)), property.PropertyType);
 ```
 
-**Measured (net11 / x86-64-v4):** one hit went **33.4 ns / 368 B → 4.15 ns / 0 B (0.12x)**. Fixing only the order and leaving the lambda capturing **still leaves 32 B on a hit** (5.44 ns; Tier1 does not remove it). Per-type caching took `GetInterfaces` **42.8 ns / 120 B → 3.0 ns / 0 B** and `GetConstructor` **36.2 ns / 128 B → 3.0 ns / 0 B**. Reusing the signature array alone only removes 32 B and no time (`GetConstructor` itself allocates 96 B). `Nullable.GetUnderlyingType` went **29.1 ns / 32 B → 3.5 ns / 0 B** on net10, but on net11 calling it every time is **2.7 ns / 0 B** and the cache (3.0 ns) is slower. → [Results](benchmarks/results/TYP-08-CacheLookupOrder.md)
+**Measured (net11 / x86-64-v4):** one hit went **33.4 ns / 368 B → 4.15 ns / 0 B (0.12x)**. Fixing only the order and leaving the lambda capturing **still leaves 32 B on a hit** (5.44 ns; Tier1 does not remove it). Per-type caching took `GetInterfaces` **42.8 ns / 120 B → 3.0 ns / 0 B** and `GetConstructor` **36.2 ns / 128 B → 3.0 ns / 0 B**. Reusing the signature array alone only removes 32 B and no time (`GetConstructor` itself allocates 96 B). The cost of finding `IEnumerable<T>` through `GetInterfaces` depends on the type: a type without interfaces takes **2.6 ns / 0 B** every call, faster than the cache (3.2 ns). A `record` (one interface) takes 7.5 ns / 32 B and `List<int>` / `string` 43-45 ns / 120-128 B, while the cache is 3.1 ns / 0 B for all of them (the same on net10). `Nullable.GetUnderlyingType` went **29.1 ns / 32 B → 3.5 ns / 0 B** on net10, but on net11 calling it every time is **2.7 ns / 0 B** and the cache (3.0 ns) is slower. With a type argument, a generic static class (TYP-04) takes **0.80 ns** on net11, faster than calling `Nullable.GetUnderlyingType(typeof(T))` every time (2.5 ns; net10: 28.7 ns / 32 B → 0.81 ns). → [Results](benchmarks/results/TYP-08-CacheLookupOrder.md)
 
 **Notes:**
 
 - The only check worth keeping on the hit path is whether the artifact that came back **matches the requested type** (a mismatch throws the same exception the build path would)
-- When the artifact is statically determined per type, TYP-04 (generic static class) removes the dictionary entirely. This pattern is about paths that only have a runtime `Type`
+- When the artifact is statically determined per type, TYP-04 (generic static class) removes the dictionary entirely. This pattern is about paths that only have a runtime `Type`. `Nullable.GetUnderlyingType` too: where a type argument is available, TYP-04 stays faster on net11 (unlike the dictionary cache, it does not backfire)
+- When types without interfaces are the main path, caching `GetInterfaces` is slower (the dictionary lookup is all it adds)
 - Do not work around it by **giving every consumer its own table**. Callers that each remember the result multiply the same table (the same reasoning as DSP-04's state passing)
 
 ---
@@ -2841,7 +2853,7 @@ for (var i = 0; i < span.Length; i++)
 
 **Effect and adoption conditions (measured):**
 
-- Lookups are 2-4x faster than `Dictionary` (1024 entries). But **construction is 15-20x slower** and allocates far more — only for tables built once at startup and read forever
+- Lookups are no faster than `Dictionary` (string keys in the table below; int keys are 1.04 / 1.10 / 1.12x slower at 16 / 256 / 1024 entries). **Construction is 5-11x slower** (2.8-4.3x for int keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
 - For some key sets the lookup advantage reverses as well (measured: 1.15-1.31x slower than Dictionary for 64 enum names). Measure with real data before adopting
 
 **Re-verified on net11 (net11 / net10, x86-64-v4):** building is not cheaper on net11. The build ratio against `Dictionary` is 9.4 / 7.6 / 5.4x on net10 and 10.7 / 8.3 / 5.5x on net11 (16 / 256 / 1024 entries), with identical allocation. The net11 pre-sizing (#128300) applies only when a count-known sequence of `KeyValuePair` is passed without selectors (803 → 495 KB, 0.88x at 4,096 entries); the selector form already allocated that little on net10, and a sequence of unknown count is not helped. The adoption condition stays. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2904,6 +2916,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 - Up to about 8 entries: a chain of `string.Equals` ifs is among the fastest (0.17x versus `Enum.TryParse` for enum name resolution). At small sizes even a linear array scan beats a dictionary
 - From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
 - FrozenDictionary rarely comes out fastest at this scale (up to ~32 entries); it was never the fastest at any column count in the measurements
+- `FrozenSet<string>.Contains` is faster for misses at some counts (against `HashSet<string>`: 0.52x at 4 entries and 0.66x at 64, 1.06x at 16 and 1.22x at 256). Hits are 0.94-1.06x, and with construction included it is 2.9-7.4x slower from 16 entries. For a set fixed at compile time a `switch` (or an `||` chain at 4 entries) takes 0.29-0.63x on hits (misses tie or lose from 64 entries) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ No issues
 
@@ -2987,6 +3000,7 @@ public static int Sum(IEnumerable<int> source)
 - For `ImmutableArray` with a known count, `CreateBuilder(count)` + **`MoveToImmutable()` skips the final copy** (`ToImmutable()` copies)
 - When refilling an existing instance, `EnsureCapacity` + `Clear()` **reuses the already-allocated capacity** (`Clear` keeps the capacity, so every round after the first allocates nothing)
 - When the concrete type (`List<T>` / `HashSet<T>`) is known, call it as the concrete type rather than through an interface (devirtualization and inlining kick in)
+- When implementing the non-generic `ICollection.CopyTo(Array, int)`, hand it to the inner `List<T>` with `((ICollection)list).CopyTo(array, index)` (going through `ToArray()` leaves a temporary array)
 
 **AOT:** ✅ No issues
 
@@ -3037,9 +3051,11 @@ List refill (16 elements / 256 elements):
 | Reuse (Clear + EnsureCapacity) | 0.63 | 0.70 | **0 B** |
 | **Reuse + SetCount + direct Span writes (COL-01)** | **0.19** | **0.26** | **0 B** |
 
+Non-generic `CopyTo(Array, int)` (net11, 4 / 16 / 256 elements): through `ToArray()` 5.19 / 6.60 / 35.7 ns / 40-1,048 B → **handed to `ICollection.CopyTo` 2.88 / 2.97 / 9.19 ns / 0 B (0.56x / 0.45x / 0.26x)**
+
 → [Results](benchmarks/results/COL-06-CollectionConvert.md)
 
-**Caveats:** `MoveToImmutable` **requires Count and Capacity to match exactly** (it throws if short or over). Use `ToImmutable()` when the count is not fixed.
+**Caveats:** `MoveToImmutable` **requires Count and Capacity to match exactly** (it throws if short or over). Use `ToImmutable()` when the count is not fixed. Handing a non-generic `CopyTo` to `List<T>` changes the exception for a multidimensional array from `RankException` and for an array of the wrong element type from `ArrayTypeMismatchException` to `ArgumentException` in both cases (the same as the BCL collections).
 
 ---
 
@@ -3590,7 +3606,7 @@ public static string Convert(object value) => value switch
 
 **Goal:** In methods that just return an inner Task / ValueTask without touching it, drop `async`/`await` and return it directly (async elision).
 
-**Changed on net11 (net11, runtime-async):** nothing changes with the default compilation (runtime-async off). With `<Features>runtime-async=on</Features>` the await wrapper stops allocating (**6.77 ns / 73 B → 2.49 ns / 0 B**), so eliding it saves time only (still 0.15x against the direct return). The allocation argument of this pattern holds only with the flag off or for net10 (which cannot build with the flag). → [Results](benchmarks/results/ASY-01-AsyncElision.md)
+**Changed on net11 (net11, runtime-async):** nothing changes with the default compilation (runtime-async off). With `<Features>runtime-async=on</Features>` the await wrapper stops allocating (**6.77 ns / 73 B → 2.49 ns / 0 B**), so eliding it saves time only (still 0.15x against the direct return). The allocation argument of this pattern holds only with the flag off or for net10 (which cannot build with the flag). **Do not enable it for a library's `lib/net11.0`, though.** NuGet hands the same `lib/net11.0` to Blazor WebAssembly (Mono), and Mono refuses runtime-async methods with `PlatformNotSupportedException` (checked on 11.0.0; a console app and Native AOT work). Enable it for apps that run on CoreCLR or Native AOT and for CoreCLR-only TFMs such as `net11.0-windows` (gains and choices in [ASY-09](#-asy-09-where-to-use-runtime-async)). Check that it took effect by counting methods with `MethodImplAttributes.Async` (0x2000) (a value with different casing, or an incremental build that only changes `-p:Features`, silently leaves 0). → [Results](benchmarks/results/ASY-01-AsyncElision.md)
 
 **Effect (measured, net10 / x86-64-v4, synchronously completing path):**
 
@@ -3610,6 +3626,8 @@ public Task<int> ReadAsync(byte[] buffer) => inner.ReadAsync(buffer);
 ```
 
 **Applicability (important):** Restrict this to plain forwards — a single await whose result is returned immediately, crossing no `try`/`using`/`lock` scope. Eliding across such a scope changes exception and disposal semantics (a synchronous exception thrown before the await propagates straight to the caller, a `using` disposes before completion, and so on). An elided method also disappears from async stack traces.
+
+**A wrapper with try/finally can still forward when the inner task has finished:** with `var task = InnerAsync(); if (task.IsCompletedSuccessfully) { Cleanup(); return task; } return AwaitAndCleanupAsync(task);` a synchronous completion skips the async machinery without changing the cleanup order (**12.0-12.3 ns / 73 B → 1.95-1.96 ns / 1 B** on net10 and net11; Native AOT 10.7 → 1.5 ns). When the inner task suspends it matches the always-async form (1.02-1.08x, AOT 0.94x), but **in an app with runtime-async enabled it is 1.76x slower when suspending** (271 → 476 ns). Use it in libraries that mostly complete synchronously and do not enable runtime-async. → [Results](benchmarks/results/ASY-01-AsyncElision.md)
 
 **Use cases:** Forwarding methods in decorator and wrapper layers, delegating interface implementations, returning a completed Task on a cache hit.
 
@@ -3718,7 +3736,7 @@ public ValueTask<Entry> GetAsync(string key, CancellationToken cancel)
 - It is a return type, not something to stash in a field and reuse
 - Hand-writing `IValueTaskSource` is hard to get right (build on `ManualResetValueTaskSourceCore<T>`). Only start **after you have measured a clear bottleneck**
 
-**Changed on net11 (net11, runtime-async):** with runtime-async enabled, a `Task` on the synchronous completion path stops allocating as well (73 B → 0 B for an `async` method), and the allocation difference between `Task` and `ValueTask` disappears (0.815 vs 0.815 ns). Avoiding the allocation on synchronous completion remains a reason to choose `ValueTask` only with the flag off (the default) and on net10. → [Results](benchmarks/results/ASY-05-ValueTask.md)
+**Changed on net11 (net11, runtime-async):** with runtime-async enabled, a `Task` on the synchronous completion path stops allocating as well (73 B → 0 B for an `async` method), and the allocation difference between `Task` and `ValueTask` disappears (0.815 vs 0.815 ns). Avoiding the allocation on synchronous completion remains a reason to choose `ValueTask` only with the flag off (the default) and on net10. A library's `lib/net11.0` cannot enable the flag for now (it does not run on Mono; ASY-01), so keep writing `ValueTask` in libraries (ASY-09). → [Results](benchmarks/results/ASY-05-ValueTask.md)
 
 **Measured (net10 / x86-64-v4, per synchronous completion):**
 
@@ -3822,6 +3840,73 @@ protected override Task SerializeToStreamAsync(Stream stream, TransportContext? 
 **Measured (net10 / x86-64-v4, processing a 1 MB payload):** Buffering everything into a byte[] before processing costs 395.5 μs + **2,097,484 B (Gen0/1/2 collections = LOH pressure)**, while incremental processing over 16 KB ArrayPool chunks costs **224.5 μs + 64 B (0.58x, zero GC)**. Peak memory falls from the whole payload to one chunk, and cache locality makes it faster as well. → [Results](benchmarks/results/ASY-07-StreamBuffering.md)
 
 **Caveats:** Incremental processing can leave a partially sent state on error, so design it together with your retry strategy.
+
+---
+
+### 🔄 ASY-08: Awaiting cancellation without an exception
+
+**Goal:** When awaiting a `Task` that may be canceled, do not catch `OperationCanceledException`; await it with `ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)` and then check `task.IsCanceled`.
+
+**Effect (measured, HX 370):**
+
+- On an already-canceled `Task`: **1,107-1,167 ns / 312 B → 6.4-10.1 ns / 0 B** (net10 and net11, about 0.01x). The whole cost of one exception (TXT-03) goes away
+- Canceling a `Task.Delay` with a `CancellationTokenSource` (creating the CTS and the delay included): 1,875-2,934 ns → 334-499 ns (0.17-0.22x), 856 → 544 B
+- Enabling runtime-async does not make the exception cheaper (try/catch 1,674 ns, SuppressThrowing 7.2 ns)
+- Under Native AOT the exception costs about half of the JIT (547 ns / 256 B), still 53x SuppressThrowing (10.4 ns)
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ❌
+try
+{
+    await delay.ConfigureAwait(false);
+}
+catch (OperationCanceledException)
+{
+    return;
+}
+
+// ✅
+await delay.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+if (delay.IsCanceled)
+{
+    return;
+}
+```
+
+**Applicability (important):** Non-generic `Task` only. Passing `SuppressThrowing` to a `Task<TResult>` throws `ArgumentOutOfRangeException`. A failure (`IsFaulted`) also passes through without an exception, so check `task.Exception` when anything other than cancellation matters.
+
+**Use cases:** Cleaning up a delay in a finally block, waiting for a background loop to stop, waiting for a fire-and-forget task, loops where cancellation is the normal way to finish. → [Results](benchmarks/results/ASY-08-AwaitCanceled.md)
+
+---
+
+### 🔄 ASY-09: Where to use runtime-async
+
+**Goal:** Enable .NET 11 runtime-async (`<Features>runtime-async=on</Features>`) only where it pays off and runs.
+
+**Effect (measured, HX 370, net11; caller and callee in separate assemblies, all four off / on combinations):**
+
+- Both on (the app and the library): faster for deep chains, suspension and exceptions. A 10-deep chain is 0.55x on synchronous completion (65 → 36 ns, 288 → 72 B) and 0.53x when suspending. A cancellation through 5 levels is 0.23-0.30x (confirming D1's 0.30x for 10 levels). The allocation per suspension drops from 112 to 56 KB for 1,000 reads through a wrapping stream. The gain stays under Native AOT: 0.23-0.31x for 10 levels
+- Library only (the app off): shapes that await deeply inside get faster (0.60x for 10 levels, 0.29-0.45x for the cancellation), but **pass-through shapes get slower at the boundary.** On synchronous completion under the JIT, a pass-through `ReadAsync` of a wrapping stream is 1.48x and a per-value pass-through `WriteAsync` 1.52x. When suspending, each call allocates 64-80 B more
+- App only (the library off): mostly 1.0-1.2x, and some suspending shapes are 1.4x slower. The caller's loop gets faster (0.65x for 1,000 pass-through reads)
+- A pass-through into an async body (the HTTP call model) differs by 113 ns per call when suspending (0.69x) and by 1 ns on synchronous completion
+
+**AOT:** ✅ No issues (both the library and the app run with runtime-async; the exe goes from 2,014,720 to 2,000,896 B)
+
+**Which to choose:**
+
+| Category | Target | Reason |
+|---|---|---|
+| Should use | Apps that run only on CoreCLR or Native AOT (servers, console, WPF, WinUI), enabled together with your own libraries | The gains above with both on. `AsyncLocal` flow, returning to the `SynchronizationContext`, and exceptions and stack traces matched the flag off. Publishing with ReadyToRun does not add JIT work after startup (39 → 28 methods). Coverage counts the lines of runtime-async methods. **But 11.0.0 has an open report of Tier0 code losing a value after an await** ([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356), win-x64, slated for 12.0.0). If you enable it, run the tests with tiered compilation as it is |
+| Should not use yet | General-purpose libraries that ship `lib/net11.0`, Blazor components | Mono in Blazor WebAssembly and Avalonia Browser refuses it with `PlatformNotSupportedException` (ASY-01). A library with many pass-throughs is 1.5x slower under the JIT while the app stays off |
+| Should not use yet | MAUI components | Not checked on the iOS / Mac Catalyst CoreCLR (no JIT) |
+| Up to the app | Libraries with a CoreCLR-only TFM (`net11.0-windows`, those depending on the ASP.NET Core shared framework), code that generators emit into the user's assembly | They run, but the gain comes when the app is on too. With only the library on, pass-through shapes get slower |
+| No change | async void, async iterators | No 0x2000; the classic transformation stays |
+
+**Caveats:** Methods with `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` and async methods that use stackalloc before an await also become runtime-async on 11.0.0 and behaved as with the flag off (unlike the official docs' "pooling builders are excluded" and the spec's "localloc is forbidden"; ignoring the builder attribute is under discussion in [dotnet/roslyn#84061](https://github.com/dotnet/roslyn/issues/84061)). To turn it off, remove `runtime-async=on` from `Features`; the documented `<UseRuntimeAsync>false</UseRuntimeAsync>` has no effect. Tools that rewrite IL need a version that understands runtime-async IL (e.g. [open-telemetry/opentelemetry-dotnet-instrumentation#5447](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/issues/5447)). → [Results](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md)
 
 ---
 
@@ -4201,9 +4286,9 @@ The `Call` vs `Callvirt` substitution, on the other hand, measured 6.36 vs 6.46 
 **Goal:** on the Native AOT / iOS path, where Emit (GEN-01) is unavailable and `ConstructorInfo.Invoke` / `PropertyInfo.SetValue` keep allocating an `object?[]` per call, remove that array with `ConstructorInvoker` / `MethodInvoker` (.NET 8+) or `CreateDelegate<T>`.
 
 - `ci.Invoke(new object?[] { … })` costs **24 + 8n bytes** per call. `pi.SetValue` does not build an array on CoreCLR, but **allocates 32 bytes inside the runtime on Native AOT and Mono**
-- `ConstructorInvoker` / `MethodInvoker` take up to 4 arguments directly and a `Span` beyond that. Creating the invoker once costs more, but a handful of calls pays it back
+- `ConstructorInvoker` / `MethodInvoker` take up to 4 arguments directly and a `Span` beyond that. Creating the invoker once costs more, but a handful of calls pays it back. It is faster than `MethodInfo.Invoke(target, null)` even for a parameterless method, where there is no argument array to remove
 - When the signature is statically known, `mi.CreateDelegate<Func<TSource, TDestination>>()` is fastest. **An `in` parameter cannot be a type argument**, so only that case needs `MethodInvoker`
-- Exception wrapping changes: `Invoke` wraps in `TargetInvocationException`, the invokers do not. To make the paths agree, add `BindingFlags.DoNotWrapExceptions` to the side that keeps the array too
+- Exception wrapping changes: `Invoke` wraps in `TargetInvocationException`, the invokers do not. To make the paths agree, add `BindingFlags.DoNotWrapExceptions` to the side that keeps the array too. Argument conversion (widening, enum to its underlying integer) is the same on both; only the wrapping differs
 
 ```csharp
 // ❌ An object?[] per call, and the callee exception wrapped in TargetInvocationException
@@ -4214,12 +4299,28 @@ private static readonly ConstructorInvoker Invoker = ConstructorInvoker.Create(c
 var instance = Invoker.Invoke(boxedValue);
 ```
 
-**Measured (net11 / x86-64-v4, JIT and NativeAOT):** a one-argument constructor went **9.43 ns / 56 B → invoker 5.25 ns / 24 B (0.56x) → typed delegate 3.21 ns / 24 B (0.34x)** under JIT and **18.0 ns / 56 B → 15.4 ns / 24 B (0.86x) → 3.58 ns / 24 B (0.20x)** under NativeAOT. For the setter, `SetValue` under JIT is **6.40 ns / 0 B** (CoreCLR builds no array), and under NativeAOT it went **20.4 ns / 32 B → 13.2 ns / 0 B (0.65x) → 3.71 ns / 0 B (0.18x)**. The 24 B left on every form is the constructed instance itself (the benchmark boxes the argument once up front). In another environment (Zen 3 machine) a sixteen-argument constructor went **225.0 ns / 264 B → 145.9 ns / 112 B**, and **the getter goes the other way: `MethodInvoker` is slower than `GetValue` (10.97 → 12.78 ns under JIT, 21.0 → 25.4 ns under NativeAOT, 24 B either way), and only the typed delegate helps (3.04 ns / 6.64 ns, no box)**. → [Results](benchmarks/results/GEN-03-ReflectionInvoke.md)
+**Measured (net11 / x86-64-v4, JIT and NativeAOT):** a one-argument constructor went **9.43 ns / 56 B → invoker 5.25 ns / 24 B (0.56x) → typed delegate 3.21 ns / 24 B (0.34x)** under JIT and **18.0 ns / 56 B → 15.4 ns / 24 B (0.86x) → 3.58 ns / 24 B (0.20x)** under NativeAOT. For the setter, `SetValue` under JIT is **6.40 ns / 0 B** (CoreCLR builds no array), and under NativeAOT it went **20.4 ns / 32 B → 13.2 ns / 0 B (0.65x) → 3.71 ns / 0 B (0.18x)**. The 24 B left on every form is the constructed instance itself (the benchmark boxes the argument once up front). A parameterless method went **6.32 → `MethodInvoker` 5.79 ns (0.92x)** under JIT and **13.3 → 11.5 ns (0.87x)** under NativeAOT, and a void one 4.77 → 3.97 ns (0.83x) / 10.6 → 8.98 ns (0.85x). For the getter, `GetValue` went **6.59 → `MethodInvoker` 5.71 ns (0.87x)** under JIT and tied under NativeAOT (11.7 vs 11.6 ns); the typed delegate is 2.08 / 3.57 ns (no box). In another environment (Zen 3 machine) a sixteen-argument constructor went **225.0 ns / 264 B → 145.9 ns / 112 B**. → [Results](benchmarks/results/GEN-03-ReflectionInvoke.md)
+
+**The ranking changes with the run configuration (parameterless creation, net11 / x86-64-v4):** ① JIT, ② `dotnet run` of a `PublishAot=true` project (the JIT runs but `IsDynamicCodeCompiled` is false), ③ published Native AOT. Every form allocates 24 B except the flagged `Activator`.
+
+| Form | ① | ② | ③ |
+|---|---:|---:|---:|
+| `Activator.CreateInstance(type)` | 3.64 ns | 5.94 ns | **30.6 ns** |
+| `Activator.CreateInstance<T>()` | 4.24 ns | 6.11 ns | **4.63 ns** |
+| `ConstructorInvoker.Invoke()` | 4.53 ns | **49.8 ns** | 11.7 ns |
+| `ci.Invoke(null)` | 5.32 ns | **51.9 ns** | 8.85 ns |
+| `ci.Invoke(BindingFlags.DoNotWrapExceptions, null, null, null)` | 5.16 ns | **51.0 ns** | 8.70 ns |
+| `Activator.CreateInstance(type, Public \| Instance \| DoNotWrapExceptions, null, null, null)` | 67.7 ns / 280 B | 86.5 ns / 280 B | 83.8 ns / 264 B |
+
+Under ② the invokers and `ci.Invoke` run about 10x slower than under ①, and only the two `Activator` forms stay close to ①. Under ③ `Activator.CreateInstance(Type)` is 3.5x `ci.Invoke`, and `Activator.CreateInstance<T>()`, callable with a type argument, is fastest. Adding `DoNotWrapExceptions` itself is within noise in all three. How ② is measured is in the NativeAOT section of [benchmark-methodology](docs/benchmark-methodology.md)
 
 **Notes:**
 
 - The box of a value-type argument stays. Removing it entirely needs the typed `CreateDelegate<T>` path or GEN-02 (Source Generator)
-- **Only the setter and the constructor are worth replacing.** A getter has no argument array to remove, so `MethodInvoker` only adds a layer; a property resolved by name at run time cannot use `CreateDelegate<T>` (the property type is not known at compile time, and `MakeGenericMethod` is unavailable under AOT). A reflection accessor that uses an invoker for the setter and plain `GetValue` for the getter is therefore correct, not asymmetric by oversight
+- **Replacing the getter gains little.** `MethodInvoker` is 0.87x under JIT and ties under NativeAOT (AOT's `GetValue` has a faster path than `GetMethod.Invoke`, 11.7 vs 13.2 ns; under JIT the two do not differ). A property resolved by name at run time cannot use `CreateDelegate<T>` (the property type is not known at compile time, and `MakeGenericMethod` is unavailable under AOT). A reflection accessor that uses an invoker for the setter and plain `GetValue` for the getter loses nothing
+- **Avoid `Activator.CreateInstance(Type)` under ③.** Use `Activator.CreateInstance<T>()` when a type argument is available and `ConstructorInfo.Invoke` otherwise (4.63 / 8.85 ns against 30.6 ns in the table above)
+- **Do not use the flagged `Activator.CreateInstance(Type, BindingFlags, …)`.** It is the slowest in every configuration, allocates 264-280 B, and requires the `PublicConstructors | NonPublicConstructors` annotation on the type
+- ② is what `dotnet run` of a `PublishAot=true` project gives you (nothing is published, so it stays on the JIT). ② and ③ report the same `RuntimeFeature` values; tell them apart by `JitInfo.GetCompiledMethodCount()` (0 only under ③; an app published with ReadyToRun does not read 0 either)
 - The invokers are .NET 8+. On a multi-target that still includes `net8.0`, passing a collection expression as a `Span` makes the compiler emit an internal `InlineArray` type and the DLL grows by 3-4 KB
 - 💥 Without the wrapping, the exception type changes for `Type.Missing`, indexers, hand-written `ConstructorInfo` and so on. Treat it as aligning the AOT path with the JIT path (the Emit version does not wrap either)
 
@@ -4245,9 +4346,10 @@ A list of hand-written optimizations that were once effective (or were held to b
 | Hand-written digit formatting loops (right-align shifting, reverse writing) | `TryFormat` internally computes the digit count, uses a two-digit table, and is unrolled | 2.5-4.8x slower than TryFormat | [R-16](docs/rejected-patterns.md) |
 | Hand-rolled hash loops (FNV-1a and similar) | `string.GetHashCode` / XxHash3 are already vectorized | From 64 characters up, the hand-rolled version loses | [BIT-04](benchmarks/results/BIT-04-XxHash3.md) |
 | Avoiding boxes that do not escape | Escape analysis moves them to the stack (0.004 ns) | STK-05 measurement | [STK-05](#-stk-05-boxing-avoidance-and-hot-value-caching) |
+| Replacing a small constant-length array that stays in the method with `stackalloc` | Escape analysis puts it on the stack (16, 64 and 256 B, the same time as stackalloc) | BDN zero allocation (net10 and net11); passing it to a callee that is not inlined allocates 40-280 B | [STK-06](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 | Touching the last element first to coax bounds-check elimination | Identical without the hint (no difference across any variant) | Measured on net10 / net8 (at the time) | [R-15](docs/rejected-patterns.md) |
 
-**How to read this:** The forms listed here still work if you write them, but **there is no longer a reason to**. For the boundaries where hand-writing is still required (range checks with compound conditions, masks over runtime sizes, walking multiple Spans at once, boxes that escape), see the "what to do instead" notes in each pattern and in the rejection records.
+**How to read this:** The forms listed here still work if you write them, but **there is no longer a reason to**. For the boundaries where hand-writing is still required (range checks with compound conditions, masks over runtime sizes, walking multiple Spans at once, boxes that escape), see the "what to do instead" notes in each pattern and in the rejection records. Stack allocation by escape analysis is a steady-state (Tier1) result; right after startup the code allocates until it reaches Tier1 (100,000 back-to-back calls may not get there yet; with `DOTNET_TieredCompilation=0` it is 0 B from the first call). A monomorphic enumerator relies on PGO, so Native AOT and `TieredCompilation=0`, which have no PGO, allocate it. Non-escaping boxes and small arrays go away under Native AOT too, but an array passed to a helper allocates when the helper is not inlined ("Assumptions that change under AOT").
 
 ---
 
@@ -4269,9 +4371,9 @@ By the same standard as the net10 table above, the list of **what the .NET 11 JI
 | A hand-built `SearchValues` for whitespace | The `IndexOfAnyWhiteSpace` family uses the same searcher | 19.0 vs 19.0 ns, same code size | [E1](benchmarks/results/NET11-Revalidation.md#e1-whitespacesearchbenchmark) |
 | Interleaving with `Sse2.UnpackLow` / `UnpackHigh` | Portable `Vector128.ZipLower` / `ZipUpper` | Identical instructions | [E4](benchmarks/results/NET11-Revalidation.md#e4-vectorlaneapibenchmark) |
 | Avoiding a struct comparer with `Span.Sort` | Specializes on the struct comparer without boxing it | 4,014 ns / 88 B → 603 ns / 0 B | [E2](benchmarks/results/NET11-Revalidation.md#e2-spansortcomparerbenchmark) |
-| Eliding async / choosing `ValueTask` to avoid allocation (with runtime-async enabled) | The JIT lowers async and does not create the intermediate Task | 73 → 0 B | [D1](benchmarks/results/ASY-01-AsyncElision.md) |
+| Eliding async / choosing `ValueTask` to avoid allocation (in an app with runtime-async enabled; not a library's `lib/net11.0`) | The JIT lowers async and does not create the intermediate Task | 73 → 0 B | [D1](benchmarks/results/ASY-01-AsyncElision.md) |
 
-**How to read this:** as with the net10 table, writing these forms breaks nothing, but on net11 there is no reason to write them. The workarounds can go once `net10.0` leaves the target list. runtime-async is opt-in; with the default compilation the case for ASY-01 / ASY-05 stands.
+**How to read this:** as with the net10 table, writing these forms breaks nothing, but on net11 there is no reason to write them. The workarounds can go once `net10.0` leaves the target list. runtime-async is opt-in; with the default compilation the case for ASY-01 / ASY-05 stands. **A library's `lib/net11.0` cannot enable it** (Blazor WebAssembly's Mono refuses it with `PlatformNotSupportedException`), so libraries keep the pass-through and `ValueTask` forms. Where to use it and where not yet: [ASY-09](#-asy-09-where-to-use-runtime-async).
 
 **Slower on net11 (reproduced in two processes, verdicts unchanged):** `ArrayPool<byte>.Shared` Rent/Return 1.26-1.31x ([BUF-05](#-buf-05-tiered-temporary-buffer-strategy-stackalloc--arraypool-unified)), `Environment.TickCount64` 1.39-1.41x ([SYS-01](#️-sys-01-low-cost-time-and-elapsed-time-reads)), the bounded channel 1.24-1.27x ([ASY-02](#-asy-02-producerconsumer-with-systemthreadingchannels)), `await foreach` 1.17-1.18x ([ASY-04](#-asy-04-knowing-the-cost-of-iasyncenumerable-and-when-to-use-it)) and PipeReader 1.06x ([SEQ-05](#-seq-05-reading-an-unknown-length-stream-without-a-grow-copy-chain)). The other net11 slowdowns seen in a single process did not survive a second process and a disassembly comparison (code placement, Dynamic PGO, the far call form; pitfall 11 in [docs/benchmark-methodology.md](docs/benchmark-methodology.md), rejected as R-24).
 
@@ -4288,8 +4390,10 @@ Every measurement in this document was taken under **JIT (net10, Dynamic PGO ena
 | Inlining small helpers (JIT-01) | The default policy inlines automatically (the attribute makes no difference) | **Measured: confirmed, and the largest AOT swing found.** The default policy declines the inline - `DefaultPolicy` (1,392 ns) and `NoInline` (1,395 ns) are identical - and `AggressiveInlining` is worth **0.69x**, beating even the JIT inlined default | **Spell out `AggressiveInlining`** on small hot helpers the heuristic may decline (anything with a loop). Free under JIT, decisive under AOT |
 | `AggressiveOptimization` | Disables Dynamic PGO, so it **can actually be slower** | **Measured: confirmed, and the JIT penalty is severe.** On a PGO-sensitive shape (interface dispatch in a loop) the attribute costs **5.79x** under JIT and 1.26x even on straight-line arithmetic; under AOT it is inert at 0.95x / 1.02x | **Do not add it to new code**, but decide case by case before removing it from existing code (see the applied-measurement table in JIT-01) - without a speculatable dispatch in the hot path, removing it exposes the tier-0 promotion cost and can be up to 1.31x slower. Under AOT it genuinely does nothing. → [Results](benchmarks/results/LAB-AotAssumptions.md) |
 | Runtime code generation (GEN-01) | Emit's best form matches compiled code | `PlatformNotSupportedException` (AOTP-01) | Replace it with a Source Generator (GEN-02) |
+| Parameterless creation (GEN-03) | `Activator.CreateInstance(Type)` fastest (3.64 ns), `ci.Invoke` 5.32 ns | **The ranking reverses.** `Activator.CreateInstance(Type)` takes 30.6 ns, 3.5x `ci.Invoke` (8.85 ns), and `Activator.CreateInstance<T>()` 4.63 ns. At the `dotnet run` stage of a `PublishAot` project it is the invokers that run about 10x slower | `CreateInstance<T>()` when a type argument is available, otherwise `ConstructorInfo.Invoke` |
 | Hash source for Type keys (TYP-07) | `TypeHandle.Value` 0.62x on hit vs the virtual `GetHashCode` | **The ranking reverses.** The virtual call becomes the fastest of the three (the closed type graph lets it be statically devirtualized); handle is 1.08x hit / 1.19x miss and identity 1.18x / 1.23x against it | **Use the plain `type.GetHashCode()`.** The handle trick is a pessimization here. Its 8-byte alignment does still hold, so the `>> 3` stays correct - it just stops paying |
 | Key type for a Type-keyed dictionary (TYP-07 supplement) | `RuntimeTypeHandle` key 0.72x on hit; a class comparer over `TypeHandle.Value` ties it | **The premise holds and the gap widens.** `Dictionary<Type>` runs 2x slower than under the JIT because the interface calls into the comparer are not devirtualized, while the `RuntimeTypeHandle` key stays on the value-type-key path at 0.50x hit / 0.62x miss. The class comparer does nothing (0.94x / 1.03x, 1.11x in the dispatch shape) | **Key by `RuntimeTypeHandle` when shipping AOT (or by `IntPtr` without collectible ALCs).** Do not take the comparer route |
+| 0 B that relies on escape analysis and PGO (STK-03, STK-06, the net10 table) | A monomorphic `IEnumerable<int>` is 1.06x of the array with 0 B; `new byte[16-256]` that stays in the method is 0 B | **Measured: inlining and PGO make them allocate.** A monomorphic `IEnumerable<int>` is 15.3x with 32 B. `new byte[N]` is 0 B when used only inside the method, but passing it to a small helper with no attribute (takes a `Span`, fills and sums it) allocates 40-280 B (the JIT inlines that helper and gets 0 B). A non-escaping box is 0 B | When shipping AOT, write the struct enumerator (STK-03, 0.99x and 0 B under AOT too) and `stackalloc` (STK-06, 0 B) by hand. → [Results](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 
 **What AOT makes better instead (measured):** Type-initializer-based caches and static tables such as TYP-04 / TYP-06 do run fully optimized from the very first call - a cold-start probe reaches its steady state of **1.20 ns from batch 1** under AOT, while the JIT needs about 10,000 calls to get there and passes through a **3,418 ns/call tier1 recompilation spike** on the way. AOT's steady state is also **2.9x faster** (1.20 vs 3.45 ns). The stronger reason to pre-compute per-type artifacts under AOT is the alternative: recomputing one through reflection at the call site costs **~125 ns/call under AOT vs ~4.85 ns under JIT**, roughly 26x worse and never improving. → [Results](benchmarks/results/LAB-AotAssumptions.md). The R-01 half of this claim (caching the `typeof` operator itself) has **not** been verified under AOT.
 
@@ -4310,7 +4414,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-05 | Applying ArrayPool to arrays of class elements | Per-element allocation remains, so it ranges from no effect to counterproductive |
 | R-06 | Hand-rolled sort implementations | The BCL's `Span.Sort` is about 9x faster |
 | R-07 | `SearchValues` for 2-3 candidate characters | The dedicated `IndexOfAny(char, char)` overload is faster |
-| R-08 | Adopting `FrozenDictionary` unconditionally | 15-20x construction cost, and lookups can lose depending on the key set |
+| R-08 | Adopting `FrozenDictionary` unconditionally | 5-11x construction cost, and lookups can lose depending on the key set |
 | R-09 | Using `fixed` pointers where Span would do | The same speed or slower (pinning adds fixed cost) |
 | R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable |
 | R-11 | Holding a delegate bound directly to a static method | Going through a thunk can make it the slowest call form of all |
@@ -4324,7 +4428,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-19 | "P/Invoke speed-up" as a pattern (LibraryImport / SuppressGCTransition) | LibraryImport is the standard declaration form; SuppressGCTransition shows no gain |
 | R-20 | Ref-returning accessor via `[UnscopedRef]` (for performance) | 1.02-1.07x against a get/set pair, CIs overlapping on both machines; no axis improves (the code-size delta is alignment padding) |
 | R-21 | Recovering an index from a ref with `Unsafe.ByteOffset` | 1.45-1.52x against carrying the index, and larger code (same conclusion as R-02) |
-| R-22 | Hand-written general-purpose hash table (ankerl::unordered_dense layout) | Contrary to the source's 3.8x, 1.48x slower than `Dictionary` even with the same hash (1.40x on x86-64-v3 as well) |
+| R-22 | Hand-written general-purpose hash table (ankerl::unordered_dense layout) | Contrary to the source's 3.8x, 1.48x slower than `Dictionary` (slower on x86-64-v3 as well). Most of the gap is the non-randomized hash `Dictionary` uses for strings, which a hand-written table cannot call through public API |
 | R-23 | Small list backed by InlineArray with heap spill (SmallVec) | Loses 1.76x to a capacity-sized `List<T>` once it spills and allocates more; with a known bound STK-08 already covers it |
 | R-24 | Reshaping code around a net11 slowdown seen in a single process | 5 of the 10 net11 slowdowns vanished in a second process; the cause was placement, the PGO layout or the far call form, not code generation |
 
@@ -4340,7 +4444,7 @@ Forms that codegen (and AI-generated code) tends to emit because they look faste
 | Rewriting a single-Span loop with `GetReference` + `Unsafe.Add` | A plain for loop already has bounds checks removed; 1.07-1.13x slower | An indexed `for` | R-02 |
 | Manual ref walking (single / multiple Spans, arrays) | The indexed form already gets bounds-check elimination + auto-vectorization; the manual form is 1.46x slower over multiple Spans | An indexed `for` | [R-02](docs/rejected-patterns.md) |
 | Rewriting array traversal with `GetArrayDataReference` | 1.30x slower sequentially, no difference even with random access | An indexed `for` | [MEM-02](#-mem-02-struct-element-array--ref-access-data-oriented-layout) |
-| Converting read-only dictionaries to `FrozenDictionary` unconditionally | 7.4-10.2x construction cost with no lookup gain (string keys) | `Dictionary` or a name switch (COL-04) | R-08 |
+| Converting read-only dictionaries to `FrozenDictionary` unconditionally | 5-11x construction cost with no lookup gain (string and int keys) | `Dictionary` or a name switch (COL-04) | R-08 |
 | `readonly` on instance fields for performance | Identical codegen (apart from offsets) | Apply it only to express design intent | R-10 |
 | Replacing `Span.CopyTo` with `Unsafe.CopyBlockUnaligned` | Variable lengths reach the same Memmove (measurement noise) | `CopyTo` | R-14 |
 | Hand-written digit-padding loops (right-align shifting, reverse writing) | 2.5-4.8x slower than `TryFormat` + `Fill` | `TryFormat` + `Fill` | R-16 |
@@ -4435,6 +4539,8 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Async APIs that usually complete synchronously | ASY-05 |
 | Time management for many jobs | ASY-06 |
 | Sending and receiving large payloads | ASY-07 |
+| Awaiting a Task that may be canceled | ASY-08 |
+| Whether to enable runtime-async | ASY-09 |
 | Column resolution in a DB reader | DAT-01 |
 | Making Emit-generated code itself faster | GEN-01 (AOT incompatible) |
 | Reflection invocation under AOT | GEN-03 |

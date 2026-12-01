@@ -1,5 +1,7 @@
 namespace PerformancePatterns.Benchmarks.Lab;
 
+using System.Runtime.CompilerServices;
+
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Jobs;
 
@@ -85,4 +87,58 @@ public class DelegateEscapeBenchmark
 
         return total;
     }
+
+    [Benchmark]
+    public int CapturingHoisted()
+    {
+        var local = offset;
+        int Add(int x) => x + local;
+        var func = Add;
+        var total = 0;
+        for (var i = 0; i < N; i++)
+        {
+            total += func(i);
+        }
+
+        return total;
+    }
+
+    [Benchmark]
+    public int CapturingSingleCall()
+    {
+        var local = offset;
+        int Add(int x) => x + local;
+        var func = Add;
+        return func(N);
+    }
+
+    [Benchmark]
+    public int CapturingHoistedPassed()
+    {
+        var local = offset;
+        int Add(int x) => x + local;
+        var func = Add;
+        var total = 0;
+        for (var i = 0; i < N; i++)
+        {
+            total += Apply(func, i);
+        }
+
+        return total;
+    }
+
+    [Benchmark]
+    public int NonCapturingWithoutStatic()
+    {
+        var total = 0;
+        for (var i = 0; i < N; i++)
+        {
+            total += ((Func<int, int>)(x => x + 7))(i);
+        }
+
+        return total;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int Apply(Func<int, int> func, int value) => func(value);
 }

@@ -168,7 +168,7 @@ The `_version` comparison in `List<T>.Enumerator` is not the thing to worry abou
 
 🎯 **Intent:** Replace every read-only dictionary with `FrozenDictionary` to speed up lookups.
 
-📉 **Measured — why it is rejected:** Construction costs 5–20x that of Dictionary, and the lookup never wins back the difference. For string keys it is 1.07x at 16 entries, level at 256, and **1.19x slower at 1024** (non-overlapping CIs) — scale makes the lookup side worse, not better. Lookups also invert depending on the key set (1.15–1.31x slower for 64 enum names), and in small-scale name resolution it was never once the fastest.
+📉 **Measured — why it is rejected:** Construction costs 5–11x that of Dictionary (2.8–4.3x for int keys), and the lookup never wins back the difference. For string keys it is 1.07x at 16 entries, level at 256, and **1.19x slower at 1024** (non-overlapping CIs) — scale makes the lookup side worse, not better. Lookups also invert depending on the key set (1.15–1.31x slower for 64 enum names), and in small-scale name resolution it was never once the fastest. With int keys the lookup is 1.04–1.12x slower too, and `FrozenSet<string>` hits are no faster than `HashSet<string>` (0.94–1.06x).
 
 ✅ **Do this instead:** Adopt only when it is "built once at startup and read from then on" *and* you have confirmed a lookup win on real data (COL-02). For Type keys, the dedicated implementation (TYP-01) is about 3x faster.
 
@@ -366,7 +366,7 @@ The same article's "`(uint)` cast" and "touch the last element first" shapes wer
 
 🎯 **Intent:** Replace `Dictionary<TKey, TValue>` with a hand-written table using the ankerl::unordered_dense layout — Robin Hood probing over a compact metadata array whose entries carry probe distance plus an 8-bit fingerprint, with keys and values packed densely in separate arrays — to speed up lookups. An outside article (2024) reports 4.88 us for 1024 lookups against 18.61 us for `Dictionary` (about 3.8x).
 
-📉 **Measured — why it is rejected:** with the same 1024 string keys and the same hash function side by side, it is **slower**. Because this is the opposite of the source's "3.8x faster", it was measured on both x86-64-v4 and x86-64-v3: the sign agrees on both machines, and the gap widens on the newer core.
+📉 **Measured — why it is rejected:** with the same 1024 string keys side by side, it is **slower**. Because this is the opposite of the source's "3.8x faster", it was measured on both x86-64-v4 and x86-64-v3: the sign agrees on both machines, and the gap widens on the newer core.
 
 | Operation | `Dictionary<string, int>` | Ankerl layout | Ratio |
 |---|---:|---:|---:|
@@ -374,11 +374,11 @@ The same article's "`(uint)` cast" and "touch the last element first" shapes wer
 | Lookup (all misses) | 3.38 us | 5.33 us | 1.58x slower (x86-64-v3: 1.14-1.30x) |
 | Build | 6.59 us | 7.98 us | 1.21x slower (x86-64-v3: equal) |
 
-The gap is not the hash function. `Dictionary` uses a non-randomized string hash while the Ankerl table can only call `string.GetHashCode` (randomized), so a row was added giving `Dictionary` the same randomized hash via `StringComparer.Ordinal` — Ankerl is still **1.48x slower** (5.82 vs 3.92 us, non-overlapping CIs; 1.40x on x86-64-v3 as well). **The table layout by itself does not beat .NET 10's `Dictionary`.**
+Most of the gap is the hash function. `Dictionary` uses a non-randomized string hash while the Ankerl table can only call `string.GetHashCode` (randomized). Giving `Dictionary` the same randomized hash through a custom comparer drops it to 6.85-6.93 us, and Ankerl (5.84-5.94 us) is faster at 0.85x (net10 and net11, non-overlapping CIs). The earlier control passed `StringComparer.Ordinal`, which `Dictionary` replaces with its non-randomized comparer, so it never used the same hash (the 1.40x on x86-64-v3 came from the same control). **The layout difference is small; `Dictionary`'s speed comes from its string-only non-randomized hash**, which public API cannot call.
 
 The article's 3.8x comes from its `Dictionary` baseline (18.6 us per 1024 lookups); `Dictionary` does the same work in 3.9 us here (5.7-7.8 us even on x86-64-v3). **The baseline being compared against was the outlier.**
 
-✅ **Do this instead:** Keep `Dictionary<TKey, TValue>` for general keys. For name resolution over a known key set use COL-04 (sampling hash, 0.60-0.62x of `Dictionary`); for `Type` keys use TYP-01. Hand-roll a table only when it has been measured to beat `Dictionary` on a specific key distribution; a generic layout difference will not do it.
+✅ **Do this instead:** Keep `Dictionary<TKey, TValue>` for general keys. For name resolution over a known key set use COL-04 (sampling hash, 0.60-0.62x of `Dictionary`); for `Type` keys use TYP-01. Hand-roll a table only when it has been measured to beat `Dictionary` on a specific key distribution. With string keys, a small win in layout is lost to `Dictionary`'s non-randomized hash.
 
 🔗 **Measurement:** [LAB-HashTableDesign.md](../benchmarks/results/LAB-HashTableDesign.md)
 

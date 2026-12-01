@@ -179,3 +179,80 @@ public class FrozenBuildSourceBenchmark
         }
     }
 }
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class FrozenIntKeyBenchmark
+{
+    private KeyValuePair<int, int>[] pairs = default!;
+
+    private Dictionary<int, int> dictionary = default!;
+
+    private FrozenDictionary<int, int> frozen = default!;
+
+    private int[] probes = default!;
+
+    [Params(16, 256, 1024)]
+    public int Count { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        pairs = new KeyValuePair<int, int>[Count];
+        probes = new int[Count];
+        for (var i = 0; i < Count; i++)
+        {
+            pairs[i] = new KeyValuePair<int, int>((i * 7919) + 13, i);
+            probes[i] = pairs[i].Key;
+        }
+
+        dictionary = new Dictionary<int, int>(pairs);
+        frozen = pairs.ToFrozenDictionary();
+    }
+
+    [Benchmark(Baseline = true)]
+    public int LookupDictionary()
+    {
+        var total = 0;
+        foreach (var probe in probes)
+        {
+            dictionary.TryGetValue(probe, out var value);
+            total += value;
+        }
+
+        return total;
+    }
+
+    [Benchmark]
+    public int LookupFrozen()
+    {
+        var total = 0;
+        foreach (var probe in probes)
+        {
+            frozen.TryGetValue(probe, out var value);
+            total += value;
+        }
+
+        return total;
+    }
+
+    [Benchmark]
+    public int BuildDictionary() => new Dictionary<int, int>(pairs).Count;
+
+    [Benchmark]
+    public int BuildFrozen() => pairs.ToFrozenDictionary().Count;
+
+    public static void Verify()
+    {
+        var benchmark = new FrozenIntKeyBenchmark { Count = 256 };
+        benchmark.Setup();
+        var expected = 256 * 255 / 2;
+        if ((benchmark.LookupDictionary() != expected) ||
+            (benchmark.LookupFrozen() != expected) ||
+            (benchmark.BuildDictionary() != 256) ||
+            (benchmark.BuildFrozen() != 256))
+        {
+            throw new InvalidOperationException("Verify failed. FrozenIntKey");
+        }
+    }
+}

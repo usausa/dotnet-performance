@@ -138,6 +138,14 @@ public class TypeMetadataLookupBenchmark
     [Benchmark]
     public Type? CachedUnderlyingType() => UnderlyingTypes.GetOrAdd(nullableType, static x => Nullable.GetUnderlyingType(x));
 
+    // ❌ With a type argument, but still asking every call
+    [Benchmark]
+    public Type? GetUnderlyingTypeOfTypeArgument() => UnderlyingTypeOf<int?>();
+
+    // ✅ With a type argument, decide once per type in a generic static class (TYP-04)
+    [Benchmark]
+    public Type? GenericStaticUnderlyingType() => UnderlyingTypeCache<int?>.Value;
+
     // ❌ GetInterfaces copies the interface list every call (int implements more than 30)
     [Benchmark]
     public Type? GetElementTypeEveryCall() => FindElementType(collectionType);
@@ -163,6 +171,8 @@ public class TypeMetadataLookupBenchmark
         benchmark.Setup();
         if ((benchmark.GetUnderlyingTypeEveryCall() != typeof(int)) ||
             (benchmark.CachedUnderlyingType() != typeof(int)) ||
+            (benchmark.GetUnderlyingTypeOfTypeArgument() != typeof(int)) ||
+            (benchmark.GenericStaticUnderlyingType() != typeof(int)) ||
             (benchmark.GetElementTypeEveryCall() != typeof(int)) ||
             (benchmark.CachedElementType() != typeof(int)) ||
             (benchmark.GetConstructorEveryCall() is null) ||
@@ -178,4 +188,98 @@ public class TypeMetadataLookupBenchmark
         var enumerable = Array.Find(type.GetInterfaces(), static x => x.IsGenericType && (x.GetGenericTypeDefinition() == typeof(IEnumerable<>)));
         return enumerable?.GenericTypeArguments[0];
     }
+
+    private static Type? UnderlyingTypeOf<T>() => Nullable.GetUnderlyingType(typeof(T));
+
+    private static class UnderlyingTypeCache<T>
+    {
+        public static Type? Value { get; } = Nullable.GetUnderlyingType(typeof(T));
+    }
 }
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+[MediumRunJob(RuntimeMoniker.Net10_0)]
+public class InterfaceProbeBenchmark
+{
+    private static readonly ConcurrentDictionary<Type, Type?> ElementTypes = new();
+
+    private Type type = default!;
+
+    [ParamsAllValues]
+    public InterfaceShape Shape { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        type = ToType(Shape);
+        _ = Cached();
+    }
+
+    [Benchmark]
+    public int GetInterfacesOnly() => type.GetInterfaces().Length;
+
+    // ❌ Probe the interface list on every call
+    [Benchmark(Baseline = true)]
+    public Type? ProbeEveryCall() => FindElementType(type);
+
+    // ✅ Decide once per type
+    [Benchmark]
+    public Type? Cached() => ElementTypes.GetOrAdd(type, static x => FindElementType(x));
+
+    public static void Verify()
+    {
+        foreach (var shape in Enum.GetValues<InterfaceShape>())
+        {
+            var benchmark = new InterfaceProbeBenchmark { Shape = shape };
+            benchmark.Setup();
+            var expected = shape switch
+            {
+                InterfaceShape.List => typeof(int),
+                InterfaceShape.String => typeof(char),
+                _ => null,
+            };
+            var interfaceCount = shape switch
+            {
+                InterfaceShape.None => 0,
+                InterfaceShape.Record => 1,
+                _ => -1,
+            };
+            if ((benchmark.ProbeEveryCall() != expected) ||
+                (benchmark.Cached() != expected) ||
+                ((interfaceCount >= 0) && (benchmark.GetInterfacesOnly() != interfaceCount)))
+            {
+                throw new InvalidOperationException($"Verify failed. InterfaceProbe {shape}");
+            }
+        }
+    }
+
+    private static Type ToType(InterfaceShape shape) => shape switch
+    {
+        InterfaceShape.None => typeof(AccessorTarget),
+        InterfaceShape.Record => typeof(ProbeRecord),
+        InterfaceShape.List => typeof(List<int>),
+        _ => typeof(string),
+    };
+
+    private static Type? FindElementType(Type type)
+    {
+        if (type.IsArray)
+        {
+            return type.GetElementType();
+        }
+
+        var enumerable = Array.Find(type.GetInterfaces(), static x => x.IsGenericType && (x.GetGenericTypeDefinition() == typeof(IEnumerable<>)));
+        return enumerable?.GenericTypeArguments[0];
+    }
+}
+
+public enum InterfaceShape
+{
+    None,
+    Record,
+    List,
+    String,
+}
+
+public sealed record ProbeRecord(int Value);

@@ -499,6 +499,96 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 | LengthGuard | MediumRun-.NET 11.0 | .NET 11.0 | 127.8 ns | 0.48 ns | 0.67 ns | 126.6 ns | 129.0 ns | 128.6 ns |  1.00 |     223 B |         - |          NA |
 | ExactSlice  | MediumRun-.NET 11.0 | .NET 11.0 | 128.2 ns | 0.73 ns | 1.09 ns | 126.5 ns | 131.5 ns | 129.6 ns |  1.00 |     223 B |         - |          NA |
 
+## SmallArrayEscapeBenchmark
+
+- 2026-12-01, HX 370. Verdict: a small constant-length array that stays in the method needs no hand-written
+  `stackalloc` under the JIT. `LocalArray` (`new byte[N]` used as a `Span`) allocates 0 B at 16, 64 and 256 B on
+  net10 and net11 and takes the same time as `Stackalloc`; `PassedArray` hands the array to a `NoInlining` method
+  and allocates 40 / 88 / 280 B
+- NativeAOT allocates for `LocalArray` too (40 / 88 / 280 B); `Stackalloc` stays at 0 B. `LocalArray` hands the
+  array as a `Span` to the private helper `Fill` (no attribute), which the JIT inlines. A probe that fills and
+  sums `new byte[16]` inside the same method allocates 0 B under NativeAOT, and a non-escaping box is 0 B too
+- Tier0 (the same probe, 11.0.0): with default tiering, `new byte[16]` (40 B), a non-escaping box (24 B) and a
+  monomorphic `IEnumerable<int>` (32 B) allocate on every call while the method is not yet at Tier1, which did not
+  happen within 100,000 back-to-back calls; after rounds of 200,000 calls with 250 ms pauses all three are 0 B.
+  `DOTNET_TieredCompilation=0` gives 0 B from the first call for the array and the box, but 32 B for the
+  `IEnumerable<int>` (no PGO); `DOTNET_TieredPGO=0` ends in the same state. NativeAOT: 0 B for the array and
+  the box, 32 B for the `IEnumerable<int>`
+
+### .NET 10 and .NET 11
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.48 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.15 (10.0.15, 10.0.1526.53008), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method         | Job                 | Runtime   | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Gen0   | Code Size | Allocated | Alloc Ratio |
+|--------------- |-------------------- |---------- |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|-------:|----------:|----------:|------------:|
+| LocalArray16   | .NET 10.0           | .NET 10.0 |  4.414 ns | 0.0424 ns | 0.0595 ns |  4.415 ns |  4.297 ns |  4.518 ns |  4.509 ns |  1.00 |    0.00 |      - |     128 B |         - |          NA |
+| LocalArray64   | .NET 10.0           | .NET 10.0 | 13.297 ns | 0.0472 ns | 0.0662 ns | 13.295 ns | 13.157 ns | 13.419 ns | 13.384 ns |  3.01 |    0.04 |      - |     133 B |         - |          NA |
+| LocalArray256  | .NET 10.0           | .NET 10.0 | 59.629 ns | 0.2797 ns | 0.4187 ns | 59.640 ns | 58.905 ns | 60.828 ns | 60.088 ns | 13.51 |    0.20 |      - |     191 B |         - |          NA |
+| PassedArray16  | .NET 10.0           | .NET 10.0 |  6.360 ns | 0.0496 ns | 0.0728 ns |  6.355 ns |  6.248 ns |  6.516 ns |  6.464 ns |  1.44 |    0.03 | 0.0048 |     304 B |      40 B |          NA |
+| PassedArray64  | .NET 10.0           | .NET 10.0 | 15.747 ns | 0.1774 ns | 0.2655 ns | 15.779 ns | 15.322 ns | 16.432 ns | 16.083 ns |  3.57 |    0.08 | 0.0105 |     304 B |      88 B |          NA |
+| PassedArray256 | .NET 10.0           | .NET 10.0 | 65.982 ns | 0.6218 ns | 0.8917 ns | 65.792 ns | 64.796 ns | 68.705 ns | 67.143 ns | 14.95 |    0.28 | 0.0334 |     304 B |     280 B |          NA |
+| Stackalloc16   | .NET 10.0           | .NET 10.0 |  4.200 ns | 0.0480 ns | 0.0719 ns |  4.192 ns |  4.101 ns |  4.370 ns |  4.302 ns |  0.95 |    0.02 |      - |     141 B |         - |          NA |
+| Stackalloc64   | .NET 10.0           | .NET 10.0 | 13.176 ns | 0.0604 ns | 0.0885 ns | 13.145 ns | 13.048 ns | 13.388 ns | 13.305 ns |  2.99 |    0.04 |      - |     144 B |         - |          NA |
+| Stackalloc256  | .NET 10.0           | .NET 10.0 | 59.478 ns | 0.5093 ns | 0.7304 ns | 59.390 ns | 58.286 ns | 61.145 ns | 60.506 ns | 13.48 |    0.24 |      - |     179 B |         - |          NA |
+|                |                     |           |           |           |           |           |           |           |           |       |         |        |           |           |             |
+| LocalArray16   | MediumRun-.NET 11.0 | .NET 11.0 |  4.266 ns | 0.0327 ns | 0.0489 ns |  4.260 ns |  4.188 ns |  4.371 ns |  4.326 ns |  1.00 |    0.00 |      - |     128 B |         - |          NA |
+| LocalArray64   | MediumRun-.NET 11.0 | .NET 11.0 | 13.198 ns | 0.0806 ns | 0.1206 ns | 13.198 ns | 13.001 ns | 13.404 ns | 13.365 ns |  3.09 |    0.04 |      - |     133 B |         - |          NA |
+| LocalArray256  | MediumRun-.NET 11.0 | .NET 11.0 | 59.071 ns | 0.3201 ns | 0.4692 ns | 59.102 ns | 58.129 ns | 60.341 ns | 59.585 ns | 13.85 |    0.19 |      - |     194 B |         - |          NA |
+| PassedArray16  | MediumRun-.NET 11.0 | .NET 11.0 |  6.630 ns | 0.2631 ns | 0.3857 ns |  6.316 ns |  6.196 ns |  7.198 ns |  7.058 ns |  1.55 |    0.09 | 0.0048 |     331 B |      40 B |          NA |
+| PassedArray64  | MediumRun-.NET 11.0 | .NET 11.0 | 15.512 ns | 0.0815 ns | 0.1142 ns | 15.528 ns | 15.322 ns | 15.749 ns | 15.655 ns |  3.64 |    0.05 | 0.0105 |     311 B |      88 B |          NA |
+| PassedArray256 | MediumRun-.NET 11.0 | .NET 11.0 | 66.168 ns | 0.3936 ns | 0.5769 ns | 66.208 ns | 65.282 ns | 67.556 ns | 66.859 ns | 15.51 |    0.22 | 0.0334 |     323 B |     280 B |          NA |
+| Stackalloc16   | MediumRun-.NET 11.0 | .NET 11.0 |  5.047 ns | 0.7105 ns | 0.9960 ns |  4.452 ns |  4.143 ns |  7.565 ns |  6.401 ns |  1.18 |    0.23 |      - |     142 B |         - |          NA |
+| Stackalloc64   | MediumRun-.NET 11.0 | .NET 11.0 | 13.264 ns | 0.0756 ns | 0.1108 ns | 13.239 ns | 13.113 ns | 13.529 ns | 13.429 ns |  3.11 |    0.04 |      - |     144 B |         - |          NA |
+| Stackalloc256  | MediumRun-.NET 11.0 | .NET 11.0 | 59.873 ns | 0.3115 ns | 0.4663 ns | 59.878 ns | 58.901 ns | 60.841 ns | 60.578 ns | 14.04 |    0.19 |      - |     185 B |         - |          NA |
+
+### JIT and NativeAOT (AotHarness)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.72 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  NativeAOT 11.0      : .NET 11.0.0, X64 NativeAOT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method         | Job                 | Runtime        | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Gen0   | Allocated | Alloc Ratio |
+|--------------- |-------------------- |--------------- |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|-------:|----------:|------------:|
+| LocalArray16   | MediumRun-.NET 11.0 | .NET 11.0      |  4.264 ns | 0.0346 ns | 0.0496 ns |  4.255 ns |  4.177 ns |  4.402 ns |  4.317 ns |  1.00 |    0.00 |      - |         - |          NA |
+| LocalArray64   | MediumRun-.NET 11.0 | .NET 11.0      | 13.230 ns | 0.0767 ns | 0.1148 ns | 13.188 ns | 13.056 ns | 13.509 ns | 13.370 ns |  3.10 |    0.04 |      - |         - |          NA |
+| LocalArray256  | MediumRun-.NET 11.0 | .NET 11.0      | 61.445 ns | 1.8538 ns | 2.7747 ns | 60.012 ns | 58.251 ns | 66.818 ns | 65.666 ns | 14.41 |    0.66 |      - |         - |          NA |
+| PassedArray16  | MediumRun-.NET 11.0 | .NET 11.0      |  6.525 ns | 0.1019 ns | 0.1429 ns |  6.501 ns |  6.278 ns |  6.850 ns |  6.667 ns |  1.53 |    0.04 | 0.0048 |      40 B |          NA |
+| PassedArray64  | MediumRun-.NET 11.0 | .NET 11.0      | 15.802 ns | 0.1301 ns | 0.1867 ns | 15.830 ns | 15.433 ns | 16.205 ns | 16.019 ns |  3.71 |    0.06 | 0.0105 |      88 B |          NA |
+| PassedArray256 | MediumRun-.NET 11.0 | .NET 11.0      | 66.537 ns | 0.5262 ns | 0.7875 ns | 66.580 ns | 64.876 ns | 68.417 ns | 67.322 ns | 15.61 |    0.25 | 0.0334 |     280 B |          NA |
+| Stackalloc16   | MediumRun-.NET 11.0 | .NET 11.0      |  4.191 ns | 0.0416 ns | 0.0584 ns |  4.189 ns |  4.102 ns |  4.303 ns |  4.262 ns |  0.98 |    0.02 |      - |         - |          NA |
+| Stackalloc64   | MediumRun-.NET 11.0 | .NET 11.0      | 13.284 ns | 0.0556 ns | 0.0797 ns | 13.272 ns | 13.129 ns | 13.463 ns | 13.365 ns |  3.12 |    0.04 |      - |         - |          NA |
+| Stackalloc256  | MediumRun-.NET 11.0 | .NET 11.0      | 59.627 ns | 0.3326 ns | 0.4875 ns | 59.607 ns | 58.814 ns | 60.547 ns | 60.213 ns | 13.99 |    0.19 |      - |         - |          NA |
+|                |                     |                |           |           |           |           |           |           |           |       |         |        |           |             |
+| LocalArray16   | NativeAOT 11.0      | NativeAOT 11.0 |  8.553 ns | 0.0783 ns | 0.1147 ns |  8.538 ns |  8.395 ns |  8.780 ns |  8.746 ns |  1.00 |    0.00 | 0.0048 |      40 B |        1.00 |
+| LocalArray64   | NativeAOT 11.0      | NativeAOT 11.0 | 17.474 ns | 0.2083 ns | 0.3117 ns | 17.398 ns | 17.130 ns | 18.380 ns | 17.764 ns |  2.04 |    0.04 | 0.0105 |      88 B |        2.20 |
+| LocalArray256  | NativeAOT 11.0      | NativeAOT 11.0 | 67.137 ns | 1.0450 ns | 1.5317 ns | 66.896 ns | 65.450 ns | 71.347 ns | 68.742 ns |  7.85 |    0.20 | 0.0334 |     280 B |        7.00 |
+| PassedArray16  | NativeAOT 11.0      | NativeAOT 11.0 |  9.300 ns | 0.0861 ns | 0.1234 ns |  9.284 ns |  9.062 ns |  9.606 ns |  9.456 ns |  1.09 |    0.02 | 0.0048 |      40 B |        1.00 |
+| PassedArray64  | NativeAOT 11.0      | NativeAOT 11.0 | 18.456 ns | 0.1955 ns | 0.2926 ns | 18.534 ns | 17.969 ns | 19.005 ns | 18.773 ns |  2.16 |    0.04 | 0.0105 |      88 B |        2.20 |
+| PassedArray256 | NativeAOT 11.0      | NativeAOT 11.0 | 68.838 ns | 0.5334 ns | 0.7984 ns | 68.718 ns | 67.403 ns | 70.595 ns | 69.683 ns |  8.05 |    0.14 | 0.0334 |     280 B |        7.00 |
+| Stackalloc16   | NativeAOT 11.0      | NativeAOT 11.0 |  8.133 ns | 1.2929 ns | 1.8542 ns |  8.122 ns |  6.199 ns | 10.309 ns | 10.042 ns |  0.95 |    0.21 |      - |         - |        0.00 |
+| Stackalloc64   | NativeAOT 11.0      | NativeAOT 11.0 | 15.359 ns | 0.1511 ns | 0.2166 ns | 15.343 ns | 14.929 ns | 15.841 ns | 15.610 ns |  1.80 |    0.03 |      - |         - |        0.00 |
+| Stackalloc256  | NativeAOT 11.0      | NativeAOT 11.0 | 62.659 ns | 0.3428 ns | 0.4916 ns | 62.681 ns | 61.754 ns | 63.722 ns | 63.248 ns |  7.33 |    0.11 |      - |         - |        0.00 |
+
 ## Basis for the verdicts
 
 1. **The rule:** generated code and allocated bytes decide; time is read only where the intervals are disjoint.

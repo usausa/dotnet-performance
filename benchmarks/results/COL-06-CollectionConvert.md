@@ -100,6 +100,42 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 | ReuseWithClear        | MediumRun-.NET 11.0 | .NET 11.0 | 256   | 212.739 ns |  0.3720 ns |  0.5335 ns | 212.731 ns | 211.617 ns | 213.852 ns | 213.444 ns |  0.82 |    0.01 |      - |   1,763 B |      - |         - |        0.00 |
 | ReuseWithSetCountSpan | MediumRun-.NET 11.0 | .NET 11.0 | 256   |  71.271 ns |  4.6098 ns |  6.8997 ns |  71.642 ns |  62.586 ns |  78.849 ns |  78.614 ns |  0.28 |    0.03 |      - |   1,750 B |      - |         - |        0.00 |
 
+## Non-generic CopyTo (2026-12-01, HX 370)
+
+- Verdict: **adopted** - a non-generic `CopyTo(Array, int)` over an inner `List<T>` hands the copy to
+  `((ICollection)list).CopyTo(array, index)` instead of `Array.Copy(list.ToArray(), 0, array, index, list.Count)`
+- The temporary array disappears (40 / 88 / 1,048 B → 0 B) and the time drops to 0.56x / 0.45x / 0.26x at
+  4 / 16 / 256 elements, with disjoint intervals
+- `Verify()` checks the copied contents and the exceptions: a multidimensional destination throws `RankException`
+  through `Array.Copy` and `ArgumentException` through `ICollection.CopyTo`; a destination of the wrong element
+  type throws `ArrayTypeMismatchException` and `ArgumentException` respectively
+
+### NonGenericCopyToBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10075)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.16 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Count | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | RatioSD | Gen0   | Code Size | Allocated | Alloc Ratio |
+|----------------------- |------ |----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|-------:|----------:|----------:|------------:|
+| **CopyThroughToArray**     | **4**     |  **5.189 ns** | **0.0875 ns** | **0.1283 ns** |  **4.994 ns** |  **5.527 ns** |  **5.339 ns** |  **1.00** |    **0.00** | **0.0048** |   **3,672 B** |      **40 B** |        **1.00** |
+| CopyThroughICollection | 4     |  2.882 ns | 0.1009 ns | 0.1510 ns |  2.708 ns |  3.065 ns |  3.045 ns |  0.56 |    0.03 |      - |   2,212 B |         - |        0.00 |
+|                        |       |           |           |           |           |           |           |       |         |        |           |           |             |
+| **CopyThroughToArray**     | **16**    |  **6.601 ns** | **0.0389 ns** | **0.0570 ns** |  **6.477 ns** |  **6.718 ns** |  **6.672 ns** |  **1.00** |    **0.00** | **0.0105** |   **3,679 B** |      **88 B** |        **1.00** |
+| CopyThroughICollection | 16    |  2.965 ns | 0.0175 ns | 0.0256 ns |  2.934 ns |  3.030 ns |  3.004 ns |  0.45 |    0.01 |      - |   2,212 B |         - |        0.00 |
+|                        |       |           |           |           |           |           |           |       |         |        |           |           |             |
+| **CopyThroughToArray**     | **256**   | **35.686 ns** | **0.1436 ns** | **0.2013 ns** | **35.232 ns** | **36.137 ns** | **35.920 ns** |  **1.00** |    **0.00** | **0.1253** |   **3,680 B** |    **1048 B** |        **1.00** |
+| CopyThroughICollection | 256   |  9.191 ns | 0.0682 ns | 0.0999 ns |  8.991 ns |  9.350 ns |  9.295 ns |  0.26 |    0.00 |      - |   2,212 B |         - |        0.00 |
+
 ## Earlier record
 
 ## ImmutableArray construction

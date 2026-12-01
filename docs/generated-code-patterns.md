@@ -182,6 +182,8 @@ public static Service Create() => new(
 
 **Caveats:** Settle lifetimes (singleton / per-call) at generation time and express them in the shape (singleton = static readonly, per-call = direct `new`). Generate a `Dictionary<Type, Func<object>>` only for the entry points that genuinely need resolution from a runtime `Type`, with its values pointing at the direct factories above (note the measurement showing TYP-01's runtime Type path is slower than a plain dictionary — routing statically known calls through a generic API comes first).
 
+**Dispatch on a runtime `Type` by count:** up to 16 types, emit a chain of `if (type == typeof(Ti))` (or a type-pattern `switch` over sealed types); beyond that, look the index up in a `Dictionary<RuntimeTypeHandle, int>`. Under the JIT the `==` chain takes 1.0 ns at 4 types (the dictionary 2.8 ns), ties the dictionary at 3.2 ns for the last type or a miss at 16, and takes 12.6 ns at 64 (the dictionary 2.8 ns). Native AOT has the same steps (dictionary 4.6-5.1 ns; the `==` chain 3.2-3.3 ns at 16 and 12.7 ns at 64). **Make the types of a type-pattern dispatch sealed** (under the JIT a non-sealed type costs 1.5-1.6x for the last type or a miss; no difference under AOT) → [LAB-TypeDispatch.md](../benchmarks/results/LAB-TypeDispatch.md)
+
 ---
 
 ## 5. Formatting and serialization
@@ -236,7 +238,7 @@ public static string FastToString(this Color value) => value switch
 };
 ```
 
-**Measured evidence:** The name resolution part is the same shape as scenario 1 (it reduces to the COL-04 measurements). Returning constants from ToString structurally guarantees zero allocation (`Enum.ToString` involves string creation).
+**Measured evidence:** The name resolution part is the same shape as scenario 1 (it reduces to the COL-04 measurements). Returning constants from ToString structurally guarantees zero allocation (`Enum.ToString` boxes the value: a defined name is reused, so 24 B, and an undefined 42 is 24 B too, but a [Flags] combination also builds a string, 72 B; `Enum.GetName` and the generated `switch` allocate 0 B → [STK-05](../benchmarks/results/STK-05-BoxingCache.md)).
 
 **Caveats:** First check whether the BCL's `Enum.TryParse<T>(ReadOnlySpan<char>, ...)` is enough before generating anything. Do not generate code of the form `(T)Enum.Parse(typeof(T), name)` (boxing, plus AOTP-05 style concerns).
 

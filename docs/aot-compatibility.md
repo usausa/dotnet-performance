@@ -36,9 +36,10 @@ A pattern catalog for building libraries that work under Native AOT and trimming
 | [AOTP-07](#aotp-07-string-based-type-resolution-and-dynamic-assembly-loading) | Assembly.GetType(string) / Assembly.LoadFrom | High | Untrackable by the trimmer; unsupported on AOT | Static registration (ModuleInitializer) |
 | [AOTP-08](#aotp-08-reflection-based-serialization) | System.Text.Json reflection mode, etc. | High | `NotSupportedException` | JsonSerializerContext (SG) |
 | [AOTP-09](#aotp-09-reflection-based-configuration-binding-and-di) | ConfigurationBinder / reflection-based DI | Medium | Binding and resolution failures | Binder SG / generic registration |
-| [AOTP-10](#aotp-10-regexoptionscompiled--dynamic-patterns) | RegexOptions.Compiled / dynamic patterns | Low–Medium | Exception or slowdown | \[GeneratedRegex\] |
+| [AOTP-10](#aotp-10-regexoptionscompiled--dynamic-patterns) | RegexOptions.Compiled / dynamic patterns | Low–Medium | Slowdown (no exception) | \[GeneratedRegex\] |
 | [AOTP-11](#aotp-11-metadata-of-a-property-reached-through-an-interface) | Metadata of a property reached through an interface | Medium | `GetRuntimeProperty` returns null, then `NullReferenceException` | Widen the requirement / generated accessor |
 | [AOTP-12](#aotp-12-creating-an-array-of-a-value-type-at-runtime) | Creating an array of a value type at runtime | Medium | `'S[]' is missing native code or metadata` | Reference the array type so it survives |
+| [AOTP-13](#aotp-13-generic-type-tests-with-a-nullable-type-argument) | Generic type tests with a Nullable type argument | Medium | Never returns on .NET 10 | `o is T`, then `(T)o` |
 
 ### AOTP-01: Reflection.Emit
 
@@ -74,6 +75,8 @@ A pattern catalog for building libraries that work under Native AOT and trimming
 | Standardize on generic APIs | Pin the type at compile time with `Create<T>()` ([AOTS-02](#aots-02-standardize-on-generic-apis)) |
 | Factory delegate registration | The `Register<T>(Func<T> factory)` pattern ([AOTS-03](#aots-03-factory-delegate-registration)) |
 | `[DynamicallyAccessedMembers(PublicConstructors)]` | Apply it to the type parameter or argument to hint the trimmer ([AOTS-04](#aots-04-dynamicallyaccessedmembers)) |
+
+**Speed:** under Native AOT `Activator.CreateInstance(Type)` is 3.5x slower than `ConstructorInfo.Invoke` (30.6 vs 8.85 ns). `Activator.CreateInstance<T>()`, callable with a type argument, takes 4.63 ns (GEN-03)
 
 ### AOTP-04: MakeGenericType / MakeGenericMethod
 
@@ -136,7 +139,7 @@ JsonSerializer.Deserialize(json, AppJsonContext.Default.MyResponse);
 
 ### AOTP-10: RegexOptions.Compiled / dynamic patterns
 
-**Problem:** `RegexOptions.Compiled` throws `PlatformNotSupportedException` under AOT. Patterns assembled at runtime still work in interpreted mode, but slowly.
+**Problem:** under AOT and under `dotnet run` of a `PublishAot=true` project (dynamic code disabled), `RegexOptions.Compiled` is silently ignored and the regex runs in the interpreter. Nothing throws, so it stays as slow as `RegexOptions.None` without notice (checked on .NET 10.0.15 and 11.0.0; `[GeneratedRegex]` is faster). Patterns assembled at runtime also work in interpreted mode, but slowly.
 
 **Mitigation:**
 
@@ -166,6 +169,14 @@ For dynamic patterns, consider replacing the regex with `string.StartsWith` / `c
 **Mitigation:** **do not reject it up front.** Referencing `typeof(S[])` — as a constructor parameter type, as `new S[0]`, through a `GetAll<S>()` call, anything that puts the array type in the executable — is enough to make it work, so throwing at runtime on "no dynamic code, so no value types" also closes the paths that do work. From .NET 9 on, when **the array type itself** is at hand, use `Array.CreateInstanceFromArrayType(arrayType, n)` (which carries no `RequiresDynamicCode`). A type built with `MakeArrayType()`, or the element type, will not do.
 
 **Detection:** a project with `PublishAot` set reports `RuntimeFeature.IsDynamicCodeSupported` as false even under JIT, so the same failure reproduces before publishing with Native AOT. The feature switch is read once per process, so unit tests cannot flip it.
+
+### AOTP-13: Generic type tests with a Nullable type argument
+
+**Problem:** a type test that binds a variable, `o is T t`, in a generic method **never returns** under .NET 10 Native AOT (ILCompiler 10.0.15) when `T` is a `Nullable<U>` (`int?`, `DayOfWeek?` and so on); nothing throws. `o is T` without a variable returns. A program that also uses other generic forms with the same `T` may return, so **the outcome depends on what else is in the executable**. The JIT and .NET 11 Native AOT (11.0.0) return in every form.
+
+**Mitigation:** fixed in .NET 11. When .NET 10 is still a target, test with `o is T` in generic methods and take the value out with `(T)o` (do not bind a variable).
+
+**Detection:** it does not reproduce under the JIT. Run the executable published with Native AOT under a time limit and treat a timeout as a failure.
 
 ---
 
@@ -318,6 +329,7 @@ public static Func<T> CreateFactory<[DynamicallyAccessedMembers(
 
 - `IsDynamicCodeSupported`: whether the dynamic code generation APIs are usable (false under Native AOT)
 - `IsDynamicCodeCompiled`: whether the generated dynamic code actually gets compiled (also false in interpreted environments). **Use this one to gate the Emit fast path** — running Emit under the interpreter makes things slower, not faster
+- `dotnet run` of a `PublishAot=true` project (the JIT runs, dynamic code is disabled) and a published Native AOT app both read false on both properties and cannot be told apart by them. Check for the JIT with `JitInfo.GetCompiledMethodCount()` (0 only under Native AOT; an app published with ReadyToRun does not read 0 either). The former runs the invokers about 10x slower than the plain JIT (GEN-03)
 - The trimmer can constant-fold the `IsDynamicCodeSupported` branch in an AOT build and drop the unreachable Emit path
 
 **Do you actually need dual paths? (measured):** in the GEN-01 measurements, the best Emit shape (holder field target, 4.23 ns) is close to compiled code (3.77 ns), which means **straight-line code from a Source Generator reaches Emit-level performance while staying AOT safe** ([GEN-01-EmitStrategy.md](../benchmarks/results/GEN-01-EmitStrategy.md) / [generated-code-patterns.md](generated-code-patterns.md)). Dual paths only pay off for dynamic scenarios that cannot be generated at build time, such as composing types at runtime without touching consumer code.

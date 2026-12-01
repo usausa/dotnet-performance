@@ -182,6 +182,8 @@ public static Service Create() => new(
 
 **注意:** ライフタイム(シングルトン / 都度生成)は生成時に確定して形で表現する(シングルトン = static readonly、都度 = `new` 直書き)。実行時 `Type` からの解決が必要な入口だけ `Dictionary<Type, Func<object>>` を生成し、中身は上記の直書きファクトリを指す(TYP-01 の実行時 Type 経路が素の辞書より遅い実測に注意 — 型が静的に分かる呼び出しをジェネリック API で受けるのが先)。
 
+**実行時の `Type` の振り分けは件数で出し分ける:** 16 件までは `if (type == typeof(Ti))` の列(または sealed の型パターンの `switch`)、それより多ければ `Dictionary<RuntimeTypeHandle, int>` で番号を引く。JIT では `==` の列が 4 件で 1.0 ns(辞書は 2.8 ns)、16 件の末尾・外れで 3.2 ns と辞書に並び、64 件の末尾・外れでは 12.6 ns(辞書は 2.8 ns)。Native AOT でも段は同じ(辞書 4.6〜5.1 ns、`==` の列は 16 件で 3.2〜3.3 ns、64 件で 12.7 ns)。**型パターンで振り分ける型は sealed に**する(JIT では sealed でない型が末尾・外れで 1.5〜1.6 倍。AOT では差がない) → [LAB-TypeDispatch.md](../benchmarks/results/LAB-TypeDispatch.md)
+
 ---
 
 ## 5. 整形・シリアライズ
@@ -236,7 +238,7 @@ public static string FastToString(this Color value) => value switch
 };
 ```
 
-**実測の裏付け:** 名前解決部はシナリオ 1 と同型(COL-04 の実測に帰着)。ToString の定数返しは確保ゼロが構造的に保証される(`Enum.ToString` は文字列生成を伴う)。
+**実測の裏付け:** 名前解決部はシナリオ 1 と同型(COL-04 の実測に帰着)。ToString の定数返しは確保ゼロが構造的に保証される(`Enum.ToString` は値を箱に入れる。定義済みの名前は使い回すので 24 B、未定義の 42 も 24 B だが、[Flags] の組み合わせは文字列も作って 72 B。`Enum.GetName` と生成した `switch` は 0 B → [STK-05](../benchmarks/results/STK-05-BoxingCache.md))。
 
 **注意:** まず BCL の `Enum.TryParse<T>(ReadOnlySpan<char>, ...)` で足りるかを確認してから生成する。`(T)Enum.Parse(typeof(T), name)` 形のコードは生成しない(ボックス化、AOTP-05 系の懸念も)。
 

@@ -1,5 +1,6 @@
 namespace PerformancePatterns.Benchmarks.Lab;
 
+using System.Collections;
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 
@@ -129,5 +130,80 @@ public class ListReuseBenchmark
         }
 
         return reused.Count;
+    }
+}
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class NonGenericCopyToBenchmark
+{
+    private List<int> list = default!;
+
+    private Array destination = default!;
+
+    [Params(4, 16, 256)]
+    public int Count { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        list = Enumerable.Range(0, Count).ToList();
+        destination = new int[Count + 1];
+    }
+
+    // ❌ Copies the list into a temporary array first
+    [Benchmark(Baseline = true)]
+    public Array CopyThroughToArray()
+    {
+        CopyThroughToArray(list, destination, 1);
+        return destination;
+    }
+
+    // ✅ Hands the copy to List<T>'s ICollection.CopyTo
+    [Benchmark]
+    public Array CopyThroughICollection()
+    {
+        CopyThroughICollection(list, destination, 1);
+        return destination;
+    }
+
+    public static void Verify()
+    {
+        var benchmark = new NonGenericCopyToBenchmark { Count = 16 };
+        benchmark.Setup();
+        var before = (int[])benchmark.CopyThroughToArray().Clone();
+        Array.Clear(benchmark.destination);
+        var after = (int[])benchmark.CopyThroughICollection();
+        if (!before.AsSpan().SequenceEqual(after) || (after[0] != 0) || (after[16] != 15))
+        {
+            throw new InvalidOperationException("Verify failed. NonGenericCopyTo");
+        }
+
+        var source = benchmark.list;
+        Expect<RankException>(() => CopyThroughToArray(source, Array.CreateInstance(typeof(int), 4, 4), 0));
+        Expect<ArgumentException>(() => CopyThroughICollection(source, Array.CreateInstance(typeof(int), 4, 4), 0));
+        Expect<ArrayTypeMismatchException>(() => CopyThroughToArray(source, new string[16], 0));
+        Expect<ArgumentException>(() => CopyThroughICollection(source, new string[16], 0));
+    }
+
+    private static void CopyThroughToArray(List<int> source, Array array, int index) =>
+        Array.Copy(source.ToArray(), 0, array, index, source.Count);
+
+    private static void CopyThroughICollection(List<int> source, Array array, int index) =>
+        ((ICollection)source).CopyTo(array, index);
+
+    private static void Expect<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (ex.GetType() == typeof(TException))
+        {
+            return;
+        }
+
+        throw new InvalidOperationException($"Verify failed. NonGenericCopyTo {typeof(TException).Name}");
     }
 }

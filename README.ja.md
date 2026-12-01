@@ -125,6 +125,8 @@
 | [ASY-05](#-asy-05-valuetask--ivaluetasksource) | ValueTask / IValueTaskSource | 非同期完了パスのアロケーション削減 | ✅ | [検証済](benchmarks/results/ASY-05-ValueTask.md) |
 | [ASY-06](#-asy-06-単一ループ型スケジューラ) | 単一ループ型スケジューラ | タイマー乱立の回避 | ✅ | [検証済](benchmarks/results/ASY-06-SchedulerPrimitive.md) |
 | [ASY-07](#-asy-07-ストリーミング-io) | ストリーミング I/O | 全体バッファリングの回避 | ✅ | [検証済](benchmarks/results/ASY-07-StreamBuffering.md) |
+| [ASY-08](#-asy-08-取り消しを例外なしで待つ) | 取り消しを例外なしで待つ | SuppressThrowing と IsCanceled | ✅ | [検証済](benchmarks/results/ASY-08-AwaitCanceled.md) |
+| [ASY-09](#-asy-09-runtime-async-の使い所) | runtime-async の使い所 | 使う・まだ使わない・変わらない | ✅ | [検証済](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md) |
 | [CON-01](#-con-01-interlocked-によるワンショットガード) | Interlocked ワンショットガード | Dispose・初期化のロックレス 1 回実行 | ✅ | [検証済](benchmarks/results/CON-01-DisposeGuard.md) |
 | [CON-02](#-con-02-ピン留め資源の参照カウント) | ピン留め資源の参照カウント | 連続実行ごとの retain と決定的解放 | ✅ | [検証済](benchmarks/results/CON-02-RefCount.md) |
 | [CON-03](#-con-03-false-sharing-とキャッシュラインパディング) | false sharing パディング | 並行カウンタのキャッシュライン分離 | ✅ | [検証済](benchmarks/results/CON-03-FalseSharing.md) |
@@ -132,7 +134,7 @@
 | [DAT-01](#️-dat-01-db-アクセスの列解決最適化) | DB アクセスの列解決最適化 | 序数キャッシュ・1 パス列解決 | ✅ | [検証済](benchmarks/results/DAT-01-OrdinalResolve.md) |
 | [GEN-01](#-gen-01-emit-生成コードの高速化戦略) | Emit 生成コードの高速化戦略 | 生成デリゲートのインライン展開等 | ❌ | [検証済](benchmarks/results/GEN-01-EmitStrategy.md) |
 | [GEN-02](#-gen-02-source-generator-生成コードの設計) | Source Generator 生成コードの設計 | 何を生成すれば速いかの指針集 | ✅ | [指針集](docs/generated-code-patterns.md) |
-| [GEN-03](#-gen-03-リフレクション呼び出しの引数配列の排除) | リフレクション呼び出しの引数配列の排除 | AOT 経路の `object?[]` を Invoker で消す | ✅ | [検証済](benchmarks/results/GEN-03-ReflectionInvoke.md) |
+| [GEN-03](#-gen-03-リフレクション呼び出しの引数配列の排除) | リフレクション呼び出しの引数配列の排除 | AOT 経路の `object?[]` を Invoker で消す。引数なしの生成は構成で順位が変わる | ✅ | [検証済](benchmarks/results/GEN-03-ReflectionInvoke.md) |
 
 ## 💾 MEM: メモリアクセス最適化
 
@@ -215,6 +217,7 @@ for (var i = 0; i < entries.Length; i++)
 **注意:**
 
 - `ref var` で受けないと構造体コピーが発生して逆効果になりうる
+- 配列の引数を回すなら、添字から要素のフィールドを直に読む `for` が最も短い(Tier1 で 29 B。ReSharper の `ForCanBeConvertedToForeach` も出ない)。`foreach (ref readonly var x in array.AsSpan())` は `ParameterTypeCanBeEnumerable` も含めて指摘が出ないが、コードは 58 B に伸びる(`foreach` は 38 B。16 バイトの要素では、どの形も要素をスタックへ写さない)
 - class 要素のまま ArrayPool だけ導入しても効果はない(要素個別の確保が残る)。struct 化とセットで初めて効く
 - 発展形: ハッシュ表で先頭要素を struct スロットにインライン格納し、溢れのみ別領域(同一配列のストライド先など)に置くフラットレイアウト。ポインタ追跡をさらに削減できるが効果は数 % 規模で、衝突時アクセスで効く
 
@@ -496,7 +499,7 @@ foreach (var line in text.SplitLines())
 
 **リポジトリ内実装:** [BatchExtensions.cs](src/PerformancePatterns/Seq/BatchExtensions.cs)(SEQ-03 のチャンク分割を struct enumerator で実装した実例) / [テスト](tests/PerformancePatterns.Tests/Seq/BatchTest.cs) / [測定結果](benchmarks/results/SEQ-03-Batch.md)
 
-**net11 での再検証(net11 / net10、x86-64-v4):** 単相の `IEnumerable<int>` フィールドは両世代とも 0 B・配列の 1.05〜1.06 倍、型が交互に入れ替わる形は両世代とも 10.3 倍・36 B で、**net11 でも変わらない**。`ReadOnlyCollection<T>` の foreach も net11 で 32 B 残る(R-04)ので、本パターンの適用範囲はそのまま。→ [測定結果](benchmarks/results/LAB-EnumerableEscape.md)
+**net11 での再検証(net11 / net10、x86-64-v4):** 単相の `IEnumerable<int>` フィールドは両世代とも 0 B・配列の 1.05〜1.06 倍、型が交互に入れ替わる形は両世代とも 10.3 倍・36 B で、**net11 でも変わらない**(JIT の PGO があるとき。Native AOT では単相でも 15.3 倍・32 B)。`ReadOnlyCollection<T>` の foreach も net11 で 32 B 残る(R-04)ので、本パターンの適用範囲はそのまま。→ [測定結果](benchmarks/results/LAB-EnumerableEscape.md)
 
 **実測結果(net10 / x86-64-v4、SEQ-03 の測定より):** struct enumerator ベースの foreach は `Enumerable.Chunk`(IEnumerator 経由)に対し 0.63〜0.74 倍・割り当てゼロ・コードサイズ 1/12〜1/16。
 
@@ -511,7 +514,7 @@ foreach (var line in text.SplitLines())
 | `IEnumerable<int>` フィールド(`int[]` と `List<int>` が交互) | **1,904 ns** | **36 B** | 657 B |
 | struct enumerator(本パターン) | 218 ns | 0 B | 55 B |
 
-ただし**多相になった瞬間に約 9 倍・確保ありへ戻る**。STK-03 の価値は「PGO の観測に依存せず、多相でも常に確保ゼロ・直接呼び出しを保証する」点へ移った。自分の型の API 設計としては引き続き struct enumerator を既定にし、**他所の `IEnumerable<T>` を消費する側で列挙子確保を気にする必要は単相なら無くなった**、と読む。→ [測定結果](benchmarks/results/LAB-EnumerableEscape.md)
+ただし**多相になった瞬間に約 9 倍・確保ありへ戻る**。PGO のない Native AOT では単相でも 15.3 倍・32 B になる。STK-03 の価値は「PGO の観測に依存せず、多相でも常に確保ゼロ・直接呼び出しを保証する」点へ移った。自分の型の API 設計としては引き続き struct enumerator を既定にし、**他所の `IEnumerable<T>` を消費する側で列挙子確保を気にする必要は単相なら無くなった**、と読む。→ [測定結果](benchmarks/results/LAB-EnumerableEscape.md)
 
 **要素が struct の列挙子は `Current` を `ref readonly` で返す:** ループ本体が要素をメソッドに渡す形(`Consume(in entry)`、64 バイト要素)では、`Entry Current` は反復ごとに 64 バイトをスタックへコピーしてから渡す(x86-64-v4 では `vmovdqu32 zmm` の 1 対で 121 B、x86-64-v3 では `vmovdqu` ×4 で 124 B)。`ref readonly Entry Current` にすると配列スロットのアドレスをそのまま渡し(`lea rcx,[rsi+rcx+10]`、81 B)、`foreach (ref readonly var e in span)` や `for` + `ref readonly` ローカルと同じ命令列になる。**時間の差はコア依存**: x86-64-v3 では **0.80 倍**(1.27 vs 1.62 ns / 要素)だが、x86-64-v4 では AVX-512 の 1 対のコピーが `Consume` 呼び出しの影に隠れ、値返し 1.21 ns に対して ref 3 形は 1.19〜1.32 ns(同型の命令列が配置で 10% ばらつく幅)に収まり時間差はない。採用理由は時間ではなく「反復ごとのコピーが生成コードから消える」こと。フィールドを 1 つ読むだけの本体では R-04 のとおりどちらもコピーしないので、効くのは「要素を参照で渡す・大きく多フィールド」の場合。呼び出し側は `foreach (ref readonly var x in ...)` と書け、従来の `foreach (var x in ...)` もそのままコンパイルできる(コピーは呼び出し側の選択になる)。→ [LAB-RefEnumerator](benchmarks/results/LAB-RefEnumerator.md)
 
@@ -639,6 +642,7 @@ value.Count++;
 - `object` 引数への値型渡し(`string.Format` / `string.Concat` / 旧式ロガー / `ArrayList` 等の非ジェネリック API)
 - struct メソッドのデリゲート束縛
 - 列挙型・値型の `Enum.Parse`(非ジェネリック版)・`GetHashCode`/`Equals(object)` の既定実装経由の比較
+- `Enum.ToString()`(値を箱に入れて 24 B。定義済みの名前は使い回し、[Flags] の組み合わせは文字列も作って 72 B。名前だけなら `Enum.GetName`(定義済みの値のみ)か `Enum.TryFormat` で 0 B)→ [測定結果](benchmarks/results/STK-05-BoxingCache.md)
 - `params object[]` への値型展開(C# 13 の `params ReadOnlySpan<T>` で回避可能)
 
 **実測結果(net10 / x86-64-v4、-1/0/1 を object[] へ格納):** 直接ボックス化 3.68 ns + 24 B/回、事前キャッシュ switch は **2.54 ns / 0 B(0.69 倍)** — このコアでは時間・割り当ての両面でキャッシュが勝つ。分岐とヒープ確保のどちらが安いかは CPU 依存(ポインタバンプ確保が switch を上回るコアもある)だが、GC 圧の排除はどの環境でも成立するため、常駐・高頻度パスで採用する。エスケープしないボックスは JIT が既にスタック化するため、対象は「エスケープする既知値」のみ。→ [測定結果](benchmarks/results/STK-05-BoxingCache.md)
@@ -675,6 +679,8 @@ Span<byte> buffer = stackalloc byte[size];
 **ユースケース:** BUF-03 / BUF-05 / TXT-02 の初期バッファ確保すべて。
 
 **注意:** 定数は 256〜512 バイト程度を目安にし、再帰・ループ内での確保は避ける(スタック消費は呼び出しごと)。
+
+**`new byte[N]` で済む場合:** 長さが定数でメソッドの外へ出ない配列は、net10 以降の JIT がスタックに置く(16・64・256 B で 0 B、stackalloc と同じ時間)。ただし**インライン化しない呼び先へ渡すと 40〜280 B 確保**する。Native AOT では、JIT ならインライン化される小さいヘルパーに渡すだけでも確保した。呼び先へ渡すか AOT で出すなら `stackalloc` のまま書く。→ [測定結果](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark)
 
 ---
 
@@ -1051,6 +1057,8 @@ ParsePacket(owner.Span);
 
 **効果:** 大多数の呼び出し(小サイズ)が完全アロケーションフリーになり、大サイズも GC 圧力ゼロになる。BUF-03(書き込み特化)・TXT-02(文字列特化)の汎用形。
 
+**小さい段を `new T[N]` に戻さない:** 長さが定数の小さい配列は JIT がスタックに置くことがある(STK-06)が、`Span` を受ける呼び先がインライン化されなければ確保する(16〜256 B で 40〜280 B)。Native AOT ではインライン化されにくく、小さいヘルパーに渡すだけで確保した。stackalloc の段はそのまま残す。
+
 **AOT:** ✅ 問題なし
 
 **実装例:**
@@ -1377,10 +1385,10 @@ public ref struct SpanTokenizer<T> where T : IEquatable<T>
 
 **効果:**
 
-- `typeof(T)` 比較は JIT がコンパイル時定数として評価し、成立しない分岐をコードごと削除する。分岐を 10 個並べてもコストはほぼ増えない(実測例: 2.20ns vs 2.38ns)
+- `typeof(T)` 比較は JIT がコンパイル時定数として評価し、成立しない分岐をコードごと削除する。分岐を 10 個並べてもコストはほぼ増えない(`T = int` で 1,024 回 1.22 vs 1.21 μs)。**ただし値型の `T` だけ。** 参照型の `T` は共有コードで動くので `typeof(T)` の比較が実行時に残り、10 本で 1.56 倍になる(JIT-06 と同じ理由)
 - `Convert.ChangeType` などのボックス化経由の変換(実測例: 3.39ns + 24B)を完全に回避できる
 
-**AOT:** ✅ 問題なし(値型は AOT でも完全特殊化されるため同様に畳み込まれる)
+**AOT:** ✅ 問題なし(値型は AOT でも完全特殊化されるため同様に畳み込まれる。参照型の `T` は AOT でも畳まれず、10 本で 1.96 倍)
 
 **実装例:**
 
@@ -1403,7 +1411,7 @@ public static T Convert<T>(int value)
 
 **ユースケース:** 型変換層、シリアライザ・フォーマッタのプリミティブ特殊化。
 
-**実測結果(net10 / x86-64-v4、int[1024] の合計):** typeof(T) 分岐つきジェネリック 212.4 ns vs 手書き int 版 213.7 ns — **分岐コストはゼロ**(コードサイズ 35 vs 32 B でほぼ同一。JIT がインスタンス化ごとに `typeof(T) == typeof(int)` を定数へ畳み込み、分岐を除去する)。フォールバック経路の正しさは Verify で確認。→ [測定結果](benchmarks/results/JIT-03-TypeofBranch.md)
+**実測結果(net10 / x86-64-v4、int[1024] の合計):** typeof(T) 分岐つきジェネリック 212.4 ns vs 手書き int 版 213.7 ns — **分岐コストはゼロ**(コードサイズ 35 vs 32 B でほぼ同一。JIT がインスタンス化ごとに `typeof(T) == typeof(int)` を定数へ畳み込み、分岐を除去する)。フォールバック経路の正しさは Verify で確認。参照型の `T`(sealed のクラス)をインライン化しないジェネリックメソッドに渡すと、分岐 1 本の 1.29 μs に対し 10 本は 1.90 μs(1,024 回、net10 も同じ)。→ [測定結果](benchmarks/results/JIT-03-TypeofBranch.md)
 
 **関連する知見:** `typeof(X)` を `static readonly Type` フィールドにキャッシュする最適化は無意味(JIT が `typeof` 自体を定数化するため、実測で速度・コードサイズとも完全に同値)。可読性を優先してよい。
 
@@ -1418,7 +1426,7 @@ public static T Convert<T>(int value)
 **効果:**
 
 - ホットメソッドが小さくなり、JIT のインライン化判断が通りやすくなる
-- `throw` を含むメソッドはインライン化されないため、スローをヘルパーに分離するとホット側がインライン可能になる
+- `throw` を含むメソッドも JIT ではインライン化される(`hasValue ? value : throw new X()` の getter、net10・net11)。ヘルパーに出す得は、**例外の組み立てを呼び出し側へ複製しないこと**(呼び出し側のループが 104 B → 63〜69 B)と、**Native AOT でインライン化されること**(AOT は `throw` を直に書いた getter をインライン化せず、ヘルパーに出した形はインライン化する)。時間は JIT では 3 形とも同じ(229〜231 ns)。AOT では `if (!hasValue) { Throw(); } return value;` が 1.09 倍、`? : Throw()` は分岐の配置で 1.86 倍になったので、ヘルパーは `if` で守る形で呼ぶ
 - **ただしこの論拠は `[MethodImpl(AggressiveInlining)]` 付きのメソッドには当たらない。** 強制インラインなのでインライン化の可否は問題にならず、効くのは別の理由 —**例外構築のコードが呼び出し先ごとに複製されなくなる**こと。`[AggressiveInlining]` + 引数検証ラッパーという形でも、分離すれば呼び出し先が **125 B → 81 B(−35%)**、時間も 1.219 → 1.160 ns(0.95 倍、信頼区間非重複)になる。**論拠が当たらないからといって適用対象から外さない**
 - BCL の ThrowHelper / `ArgumentNullException.ThrowIfNull` と同じ設計
 
@@ -1668,7 +1676,7 @@ public void Publish(T value)
 
 **効果:**
 
-- 外部変数をキャプチャするラムダは表示クラス + デリゲートを確保しうる(ループ内・ホットパスでは呼び出しごと)。`static` なら混入がコンパイルエラーで防がれ、デリゲートはコンパイラがキャッシュして割り当てゼロになる
+- 外部変数をキャプチャするラムダは表示クラス + デリゲートを確保しうる(ループ内・ホットパスでは呼び出しごと)。`static` なら混入がコンパイルエラーで防がれる。捕捉しないラムダのデリゲートはコンパイラがキャッシュして割り当てゼロになる(キャッシュは捕捉しないことによるもので、`static` を付けなくても 0 B。`static` は捕捉を禁じてそれを保証する)
 - 「外部状態に依存しない」ことがシグネチャで明示され、レビュー・生成コードの検証も容易になる
 - BCL 自体が state 付き API を用意している(`ConcurrentDictionary.GetOrAdd(key, factory, state)`、`string.Create(length, state, action)`、`CancellationToken.Register(callback, state)`、`Task.ContinueWith(action, state)`)
 
@@ -1696,12 +1704,15 @@ public T? Find<TState>(TState state, Func<T, TState, bool> predicate) { ... }
 
 **設計指針:** 手順として「①ラムダにはまず `static` を付ける → ②コンパイルエラーになったらその状態が本当に必要か見直す → ③必要なら `TState` で渡す」を規約化する。STK-04(static ローカルメソッド iterator)と同じ原則の適用範囲拡大であり、コールバックを受ける公開 API 側は TState 版を常に用意して呼び出し側がこの規約を守れるようにする。
 
-**.NET 10 のエスケープ解析でも指針は変わらない:** .NET 10 は「エスケープしないデリゲートをスタック化する」と発表されているが、同一メソッド内で生成して即呼び出す形で測っても**消去は起きなかった**(x86-64-v4 / x86-64-v3 の 2 機で確保量が一致)。ループ内変数をキャプチャするラムダは反復ごとに **88 B(表示クラス 24 B + デリゲート 64 B)** をそのまま確保する(64 反復で 5,632 B。生成コードにも反復ごとに `CORINFO_HELP_NEWSFAST` が 2 回残る)。メソッド内変数のキャプチャは Roslyn が表示クラスにデリゲートをキャッシュするため 96 B/呼び出しで頭打ち。**static + TState だけが 0 B**。
+**.NET 10 のエスケープ解析で消えるのは、ループの前で作って同じメソッドで呼ぶデリゲートだけ:** ループの中で作るデリゲートと、表示クラスにキャッシュされるデリゲートは消えない(x86-64-v4 / x86-64-v3 の 2 機で確保量が一致)。ループ内変数をキャプチャするラムダは反復ごとに **88 B(表示クラス 24 B + デリゲート 64 B)** をそのまま確保する(64 反復で 5,632 B。生成コードにも反復ごとに `CORINFO_HELP_NEWSFAST` が 2 回残る)。メソッド内変数のキャプチャは Roslyn が表示クラスにデリゲートをキャッシュするため 96 B/呼び出しで頭打ち。ループの前で 1 回作り、同じメソッドの中で呼ぶだけなら**デリゲートは消え、本体がループへインライン化される**(表示クラスの 24 B は残る)。インライン化しない呼び先に渡すと消えない。**状態を渡して 0 B になるのは static + TState だけ**。net11 ではデリゲートが 8 B 小さい(反復ごとに 80 B、頭打ち 88 B)。
 
 | 形 | 確保 / 呼び出し | 備考 |
 |---|---:|---|
 | ループ内変数をキャプチャ | **5,632 B**(64 反復 × 88 B) | .NET 10 の消去は再現せず(2 機とも) |
 | メソッド内変数をキャプチャ | 96 B | Roslyn が表示クラスへデリゲートをキャッシュ |
+| ループの前で 1 回作り、同じメソッドで呼ぶ | 24 B | デリゲートは消え、本体がループへインライン化(表示クラスだけ残る) |
+| ループの前で作り、インライン化しない呼び先へ渡す | 88 B | 渡すとデリゲートが残る |
+| 捕捉しないラムダ(`static` なし) | 0 B | キャッシュは捕捉しないことによる |
 | **static ラムダ + TState** | **0 B** | コンパイラがデリゲートを静的にキャッシュ |
 
 JIT の将来の改善を当てにせず、確保ゼロが要る場所は static + TState で書く。→ [測定結果](benchmarks/results/LAB-DelegateEscape.md)
@@ -1978,7 +1989,7 @@ public static T? Convert<T>(string value)
 
 **実測結果:** 同型の測定(TYP-06)で、ジェネリック static フィールド読みは **〜0 ns / コードサイズ 6 B**(計測分解能以下。`Dictionary<Type, T>` キャッシュは 2.7 ns)→ [TYP-06-StaticArtifact.md](benchmarks/results/TYP-06-StaticArtifact.md)
 
-**注意:** static コンストラクタの初期化は型ごとに初回 1 回のみ。失敗しうる初期化を入れると `TypeInitializationException` が以後もキャッシュされるため、失敗時は「未対応」を表すフォールバック値を入れる設計にする。
+**注意:** static コンストラクタの初期化は型ごとに初回 1 回のみ。失敗しうる初期化を入れると `TypeInitializationException` が以後もキャッシュされるため、失敗時は「未対応」を表すフォールバック値を入れる設計にする。静的メンバーの初期化子は、ほかの静的メンバーから組まず `typeof(T)` を直に使う(`IsEnum { get; } = Value.IsEnum;` には ReSharper の `StaticMemberInGenericType` が出て、`= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` には出ない)。
 
 **型引数が使えないときのキー:** 実行時の値しか無い場合は辞書に落ちる。列挙型の値ごとの成果物(説明文など)では、**キーを `(Type, object)` のタプルにせず箱に入れた列挙値そのものにする**(`Enum.Equals` は型も比較するので、異なる列挙型の同じ数値は衝突しない)。参考実測(Zen 3 機)でヒット 1 回が **20.9〜27.5 ns → 14.3〜15.0 ns**、表を持たない場合は **181〜1,104 ns・120〜280 B**。同じ表を利用側のライブラリごとに持たせず、1 つ下の層へ置く(TYP-08 の最後の注意と同じ)。
 
@@ -2150,7 +2161,7 @@ var index = (int)((ulong)key.TypeHandle.Value.ToInt64() >> 3) & mask;
 
 **目的:** 型・メンバーごとの成果物をキャッシュするファクトリで、**キャッシュを引く前に走るもの**(キー生成のリフレクション、`GetOrAdd` に渡すラムダのクロージャ)を排除し、ヒット経路をキャッシュ参照だけにする。
 
-- キャッシュがあっても、ヒット時に前段のリフレクションが毎回走る。`Type.GetInterfaces()` / `Type.GenericTypeArguments` / `GetConstructor(Type[])` はいずれも**呼び出しごとに配列をコピーする**(`Nullable.GetUnderlyingType` も net10 までは同じだが、net11 では確保しなくなり、キャッシュするとかえって遅い)
+- キャッシュがあっても、ヒット時に前段のリフレクションが毎回走る。`Type.GetInterfaces()`(インターフェースを持つ型。ない型は 0 B)/ `Type.GenericTypeArguments` / `GetConstructor(Type[])` はいずれも**呼び出しごとに配列をコピーする**(`Nullable.GetUnderlyingType` も net10 までは同じだが、net11 では確保しなくなり、キャッシュするとかえって遅い)
 - `GetOrAdd(key, x => Build(key, state))` のようにローカルを捕捉するラムダは、**メソッドの入口でクロージャが確保される**ため、引いて即 return する経路でも確保が残る。`GetOrAdd(key, static (k, s) => …, state)` の状態渡しにすると消える
 - 直す順序は「先に引く → 外れたら作る」。ファクトリのラムダを `static` にするのはその後
 
@@ -2168,12 +2179,13 @@ if (cache.TryGetValue(property, out var cached))
 return cache.GetOrAdd(property, static (key, state) => Build(key, FindHolder(state)), property.PropertyType);
 ```
 
-**実測結果(net11 / x86-64-v4):** ヒット 1 回が **33.4 ns・368 B → 4.15 ns・0 B(0.12 倍)**。引く順だけを直してラムダを捕捉のまま残すと、**ヒットでも 32 B 残る**(5.44 ns。Tier1 でも消えない)。型ごとのキャッシュは `GetInterfaces` が **42.8 ns・120 B → 3.0 ns・0 B**、`GetConstructor` が **36.2 ns・128 B → 3.0 ns・0 B**。署名の配列を使い回すだけでは確保が 32 B 減るだけで時間は変わらない(`GetConstructor` 自体が 96 B 確保する)。`Nullable.GetUnderlyingType` は net10 で **29.1 ns・32 B → 3.5 ns・0 B** だが、net11 では毎回呼んでも **2.7 ns・0 B** で、キャッシュ(3.0 ns)の方が遅い。→ [測定結果](benchmarks/results/TYP-08-CacheLookupOrder.md)
+**実測結果(net11 / x86-64-v4):** ヒット 1 回が **33.4 ns・368 B → 4.15 ns・0 B(0.12 倍)**。引く順だけを直してラムダを捕捉のまま残すと、**ヒットでも 32 B 残る**(5.44 ns。Tier1 でも消えない)。型ごとのキャッシュは `GetInterfaces` が **42.8 ns・120 B → 3.0 ns・0 B**、`GetConstructor` が **36.2 ns・128 B → 3.0 ns・0 B**。署名の配列を使い回すだけでは確保が 32 B 減るだけで時間は変わらない(`GetConstructor` 自体が 96 B 確保する)。`GetInterfaces` から `IEnumerable<T>` を探す負担は型の形で変わり、インターフェースのない型は毎回でも **2.6 ns・0 B** でキャッシュ(3.2 ns)より速い。`record`(1 つ)は 7.5 ns・32 B、`List<int>`・`string` は 43〜45 ns・120〜128 B で、キャッシュはどれも 3.1 ns・0 B(net10 でも同じ)。`Nullable.GetUnderlyingType` は net10 で **29.1 ns・32 B → 3.5 ns・0 B** だが、net11 では毎回呼んでも **2.7 ns・0 B** で、キャッシュ(3.0 ns)の方が遅い。型引数で引けるなら、総称の静的クラス(TYP-04)は net11 でも **0.80 ns** で、`Nullable.GetUnderlyingType(typeof(T))` を毎回呼ぶ形(2.5 ns)より速い(net10 は 28.7 ns・32 B → 0.81 ns)。→ [測定結果](benchmarks/results/TYP-08-CacheLookupOrder.md)
 
 **注意:**
 
 - ヒット経路に残してよい確かめは、引いた成果物の**型が要求と一致するか**の検証だけ(不一致は作成時と同じ例外にする)
-- 型ごとの成果物が静的に決まるなら TYP-04(ジェネリック static クラス)で辞書そのものを消せる。本項は実行時 `Type` しか無い経路の話
+- 型ごとの成果物が静的に決まるなら TYP-04(ジェネリック static クラス)で辞書そのものを消せる。本項は実行時 `Type` しか無い経路の話。`Nullable.GetUnderlyingType` も、型引数で引ける所は net11 でも TYP-04 が速い(辞書のキャッシュと違って逆効果にならない)
+- インターフェースのない型が主な経路なら、`GetInterfaces` のキャッシュはかえって遅い(辞書を引く分だけ負ける)
 - 「使う側ごとに表を持たせる」で回避しない。呼び出し側が各自で覚えると同じ表が増える(DSP-04 の状態渡しと同じ考え方)
 
 ---
@@ -2841,7 +2853,7 @@ for (var i = 0; i < span.Length; i++)
 
 **効果と適用条件(実測例):**
 
-- 検索は `Dictionary` 比 2〜4 倍高速(1024 件)。ただし**構築は 15〜20 倍遅く**割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定
+- 検索は `Dictionary` より速くならない(string キーは下の表。int キーでも 16 / 256 / 1024 件で 1.04 / 1.10 / 1.12 倍と遅い)。**構築は 5〜11 倍遅く**(int キーは 2.8〜4.3 倍)割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定。`FrozenSet<string>` も当たりの検索は `HashSet<string>` と変わらない(0.94〜1.06 倍)
 - キー集合によっては検索も逆転する(実測例: enum 名 64 件で Dictionary より 1.15〜1.31 倍遅い)。採用前に実データで計測する
 
 **net11 での再検証(net11 / net10、x86-64-v4):** 構築は net11 でも安くならない。`Dictionary` に対する構築比は net10 の 9.4 / 7.6 / 5.4 倍に対して net11 は 10.7 / 8.3 / 5.5 倍(16 / 256 / 1024 件)で、確保は同じバイト数。net11 の事前サイズ確保(#128300)が効くのは、件数の分かる `KeyValuePair` の列をセレクタなしで渡す形だけ(4,096 件で 803 → 495 KB、0.88 倍)で、セレクタ付きの形は net10 から既に同じ確保量、件数の分からない列挙には効かない。採用条件は変わらない。→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2904,6 +2916,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 - 〜8 件程度: `string.Equals` の if 連鎖が最速級(enum 名解決で `Enum.TryParse` 比 0.17 倍)。小規模では配列の線形探索も辞書より速い
 - 十数件〜: サンプリングハッシュ switch(BIT-01)が安定して速い。Equals 連鎖は「宣言順どおりのアクセス」では速いが、逆順・部分アクセスでは 3〜5 倍劣化する — 平均ではなくアクセス形状への安定性で選ぶ
 - FrozenDictionary はこの規模(〜32 件)では最速になりにくい(実測でどのカラム数でも最速にならなかった)
+- `FrozenSet<string>` の `Contains` は外れが速くなる件数がある(`HashSet<string>` に対し 4 件 0.52 倍・64 件 0.66 倍、16 件 1.06 倍・256 件 1.22 倍)。当たりは 0.94〜1.06 倍で、構築込みでは 16 件以上で 2.9〜7.4 倍遅い。集合がコンパイル時に決まるなら `switch`(4 件なら `||` の列も同じ)が当たりで 0.29〜0.63 倍(外れは 64 件以上で並ぶか遅い)→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ 問題なし
 
@@ -2987,6 +3000,7 @@ public static int Sum(IEnumerable<int> source)
 - `ImmutableArray` は件数既知なら `CreateBuilder(count)` + **`MoveToImmutable()` で最終コピーを省ける**(`ToImmutable()` はコピーが入る)
 - 既存インスタンスへ詰め直す場合は `EnsureCapacity` + `Clear()` で**確保済み容量を保ったまま再利用**できる(`Clear` は容量を維持するため 2 回目以降は無確保)
 - 具象型(`List<T>` / `HashSet<T>`)と分かっているならインターフェース経由にせず具象のまま呼ぶ(脱仮想化・インライン化が効く)
+- 非ジェネリックの `ICollection.CopyTo(Array, int)` を実装するなら、中の `List<T>` の `((ICollection)list).CopyTo(array, index)` に任せる(`ToArray()` を挟むと一時配列が残る)
 
 **AOT:** ✅ 問題なし
 
@@ -3037,9 +3051,11 @@ List 詰め直し(16 要素 / 256 要素):
 | 再利用(Clear + EnsureCapacity) | 0.63 | 0.70 | **0 B** |
 | **再利用 + SetCount + Span 直書き(COL-01)** | **0.19** | **0.26** | **0 B** |
 
+非ジェネリックの `CopyTo(Array, int)`(net11、4 / 16 / 256 要素): `ToArray()` を挟む形 5.19 / 6.60 / 35.7 ns・40〜1,048 B → **`ICollection.CopyTo` に任せる形 2.88 / 2.97 / 9.19 ns・0 B(0.56 / 0.45 / 0.26 倍)**
+
 → [測定結果](benchmarks/results/COL-06-CollectionConvert.md)
 
-**注意:** `MoveToImmutable` は **Count と Capacity が完全一致している必要**がある(不足・超過で例外)。件数が確定しない場合は `ToImmutable()` を使う。
+**注意:** `MoveToImmutable` は **Count と Capacity が完全一致している必要**がある(不足・超過で例外)。件数が確定しない場合は `ToImmutable()` を使う。非ジェネリックの `CopyTo` を `List<T>` に任せると、多次元の配列は `RankException`、要素の型が合わない配列は `ArrayTypeMismatchException` から、どちらも `ArgumentException` に変わる(BCL のコレクションと同じ)。
 
 ---
 
@@ -3590,7 +3606,7 @@ public static string Convert(object value) => value switch
 
 **目的:** 内側の Task / ValueTask を加工せず返すだけのメソッドでは `async`/`await` を書かず、そのまま返す(async 消去)。
 
-**net11 での変化(net11、runtime-async):** 既定のコンパイル(runtime-async off)では変わらない。`<Features>runtime-async=on</Features>` にすると await ラッパーの確保が消え(**6.77 ns・73 B → 2.49 ns・0 B**)、async 消去の利得は時間だけになる(直接返しとの比は 0.15 倍のまま)。本パターンの確保の根拠は「フラグ off、または net10 向け」に限られる(net10 はこのフラグでビルドできない)。→ [測定結果](benchmarks/results/ASY-01-AsyncElision.md)
+**net11 での変化(net11、runtime-async):** 既定のコンパイル(runtime-async off)では変わらない。`<Features>runtime-async=on</Features>` にすると await ラッパーの確保が消え(**6.77 ns・73 B → 2.49 ns・0 B**)、async 消去の利得は時間だけになる(直接返しとの比は 0.15 倍のまま)。本パターンの確保の根拠は「フラグ off、または net10 向け」に限られる(net10 はこのフラグでビルドできない)。ただし**ライブラリの `lib/net11.0` では有効にしない。** NuGet は同じ `lib/net11.0` を Blazor WebAssembly(Mono)にも渡し、Mono は runtime-async のメソッドを `PlatformNotSupportedException` で断る(11.0.0 で確かめた。コンソールと Native AOT は動く)。有効にしてよいのは CoreCLR か Native AOT で動くアプリと、`net11.0-windows` のような CoreCLR だけの TFM(得と使い分けは [ASY-09](#-asy-09-runtime-async-の使い所))。効いたかは `MethodImplAttributes.Async`(0x2000)の付いたメソッドを数えて確かめる(値の大文字小文字を違えても、`-p:Features` だけを変えた増分ビルドでも、警告なしで 0 のまま)。→ [測定結果](benchmarks/results/ASY-01-AsyncElision.md)
 
 **効果(実測、net10 / x86-64-v4、同期完了パス):**
 
@@ -3610,6 +3626,8 @@ public Task<int> ReadAsync(byte[] buffer) => inner.ReadAsync(buffer);
 ```
 
 **適用条件(重要):** 「await が 1 箇所・その結果を直後に返すだけ・`try`/`using`/`lock` スコープをまたがない」単純フォワードに限定する。スコープをまたぐ場合に省略すると、例外時・解放タイミングの意味論が変わる(await 前に同期例外が呼び出し側へ直接飛ぶ、using が完了前に解放される等)。省略したメソッドは非同期スタックトレースからも消える。
+
+**try/finally をまたぐ包みでも、内側が終わっていれば素通しにできる:** `var task = InnerAsync(); if (task.IsCompletedSuccessfully) { Cleanup(); return task; } return AwaitAndCleanupAsync(task);` の形にすると、同期完了では後片づけの順序を変えずに async を省ける(**12.0〜12.3 ns・73 B → 1.95〜1.96 ns・1 B**、net10・net11。Native AOT も 10.7 → 1.5 ns)。中断する場合は常に async の形と変わらない(1.02〜1.08 倍、AOT 0.94 倍)が、**runtime-async を有効にしたアプリでは中断する場合に 1.76 倍遅くなる**(271 → 476 ns)。同期完了が多く runtime-async を有効にしないライブラリで使う。→ [測定結果](benchmarks/results/ASY-01-AsyncElision.md)
 
 **ユースケース:** デコレータ・ラッパー層のフォワードメソッド、インターフェース実装の委譲、キャッシュヒット時の完了済み Task 返し。
 
@@ -3718,7 +3736,7 @@ public ValueTask<Entry> GetAsync(string key, CancellationToken cancel)
 - 戻り値として使う型であり、フィールドに保持して使い回すものではない
 - `IValueTaskSource` の自前実装は状態管理が難しい(`ManualResetValueTaskSourceCore<T>` を土台にする)。**明確なボトルネックが実測されてから**着手する
 
-**net11 での変化(net11、runtime-async):** runtime-async を有効にすると、同期完了経路の `Task` も確保しなくなり(`async` メソッドで 73 B → 0 B)、`Task` と `ValueTask` の確保差は消える(0.815 vs 0.815 ns)。「同期完了時の確保回避」という `ValueTask` を選ぶ動機は、フラグ off の既定と net10 にだけ残る。→ [測定結果](benchmarks/results/ASY-05-ValueTask.md)
+**net11 での変化(net11、runtime-async):** runtime-async を有効にすると、同期完了経路の `Task` も確保しなくなり(`async` メソッドで 73 B → 0 B)、`Task` と `ValueTask` の確保差は消える(0.815 vs 0.815 ns)。「同期完了時の確保回避」という `ValueTask` を選ぶ動機は、フラグ off の既定と net10 にだけ残る。ライブラリの `lib/net11.0` では当面有効にできない(Mono で動かない。ASY-01)ので、ライブラリでは `ValueTask` の書き方をそのまま残す(ASY-09)。→ [測定結果](benchmarks/results/ASY-05-ValueTask.md)
 
 **実測結果(net10 / x86-64-v4、同期完了 1 回あたり):**
 
@@ -3822,6 +3840,73 @@ protected override Task SerializeToStreamAsync(Stream stream, TransportContext? 
 **実測結果(net10 / x86-64-v4、1 MB ペイロードの処理):** 全体を byte[] へバッファしてから処理 395.5 μs + **2,097,484 B(Gen0/1/2 GC 発生 = LOH 圧力)** に対し、ArrayPool の 16 KB チャンク逐次処理は **224.5 μs + 64 B(0.58 倍、GC ゼロ)**。ピークメモリが「ペイロード全体」から「チャンクサイズ」へ落ち、キャッシュ局所性で速度も改善する。→ [測定結果](benchmarks/results/ASY-07-StreamBuffering.md)
 
 **注意:** 逐次処理はエラー時に「途中まで送信済み」の状態が発生しうるため、リトライ設計とセットで考える。
+
+---
+
+### 🔄 ASY-08: 取り消しを例外なしで待つ
+
+**目的:** 取り消されうる `Task` を待つとき、`OperationCanceledException` を try/catch で受けず、`ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing)` で待ってから `task.IsCanceled` を見る。
+
+**効果(実測、HX 370):**
+
+- 取り消し済みの `Task` で **1,107〜1,167 ns・312 B → 6.4〜10.1 ns・0 B**(net10・net11、約 0.01 倍)。例外 1 回の代金(TXT-03)がまるごと消える
+- `Task.Delay` を `CancellationTokenSource` で取り消す形(CTS と Delay の作成込み)でも 1,875〜2,934 ns → 334〜499 ns(0.17〜0.22 倍)、856 → 544 B
+- runtime-async を有効にしても例外は安くならない(try/catch 1,674 ns、SuppressThrowing 7.2 ns)
+- Native AOT では例外が JIT の約半分(547 ns・256 B)だが、それでも SuppressThrowing(10.4 ns)の 53 倍
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ❌
+try
+{
+    await delay.ConfigureAwait(false);
+}
+catch (OperationCanceledException)
+{
+    return;
+}
+
+// ✅
+await delay.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+if (delay.IsCanceled)
+{
+    return;
+}
+```
+
+**適用条件(重要):** 非ジェネリックの `Task` だけ。`Task<TResult>` に `SuppressThrowing` を渡すと `ArgumentOutOfRangeException` になる。失敗(`IsFaulted`)も例外なしで通り抜けるので、取り消し以外を扱うなら `task.Exception` を見る。
+
+**ユースケース:** finally での遅延の後始末、バックグラウンドのループの停止待ち、fire-and-forget の完了待ち、取り消しが通常の終わり方であるループ。→ [測定結果](benchmarks/results/ASY-08-AwaitCanceled.md)
+
+---
+
+### 🔄 ASY-09: runtime-async の使い所
+
+**目的:** .NET 11 の runtime-async(`<Features>runtime-async=on</Features>`)を、得があって動く所でだけ有効にする。
+
+**効果(実測、HX 370、net11。呼ぶ側と呼ばれる側を別のアセンブリにして off / on の 4 通り):**
+
+- 両方 on(アプリもライブラリも有効): 深い鎖・中断・例外で速い。10 段の鎖は同期完了で 0.55 倍(65 → 36 ns、288 → 72 B)、中断で 0.53 倍。5 段を通る取り消しは 0.23〜0.30 倍(D1 の 10 層 0.30 倍の追認)。中断のたびの割り当ては、包んだストリームを 1,000 回読む形で 112 → 56 KB。Native AOT でも得は残り、10 段で 0.23〜0.31 倍
+- ライブラリだけ on(アプリは off): 中で深く await する形は速くなる(10 段 0.60 倍、取り消し 0.29〜0.45 倍)が、**素通しの形は境目で遅くなる。** JIT の同期完了で、包んだストリームの素通しの `ReadAsync` が 1.48 倍、1 値ごとの素通しの `WriteAsync` が 1.52 倍。中断すると 1 回あたり 64〜80 B 多く割り当てる
+- アプリだけ on(ライブラリは off): 多くは 1.0〜1.2 倍で、中断する形では 1.4 倍遅いものもある。呼ぶ側のループは速くなる(素通しの読みを 1,000 回回す形は 0.65 倍)
+- 素通しから async の本体へ進む形(HTTP の呼び出しのモデル)の差は、中断する場合で 1 回 113 ns(0.69 倍)、同期完了で 1 ns
+
+**AOT:** ✅ 問題なし(ライブラリもアプリも runtime-async で動く。exe は 2,014,720 → 2,000,896 B)
+
+**使い分け:**
+
+| 区分 | 対象 | 理由 |
+|---|---|---|
+| 使うべき | CoreCLR か Native AOT だけで動くアプリ(サーバー・コンソール・WPF・WinUI)を、自分のライブラリと一緒に有効にする | 両方 on で上の得がある。`AsyncLocal` の流れ、`SynchronizationContext` への戻り、例外とスタックトレースは off と同じだった。ReadyToRun で発行しても起動後に JIT するメソッドは増えない(39 → 28)。カバレッジも runtime-async のメソッドの行を数える。**ただし 11.0.0 には、Tier0 のコードが await の後で値を失う未修正の不具合の報告がある**([dotnet/runtime#137356](https://github.com/dotnet/runtime/issues/137356)、win-x64、12.0.0 の予定)。有効にするなら段階のコンパイルのままテストを通す |
+| まだ使うべきでない | `lib/net11.0` を出す汎用のライブラリ、Blazor の部品 | Blazor WebAssembly と Avalonia の Browser の Mono が `PlatformNotSupportedException` で断る(ASY-01)。素通しの多いライブラリは、アプリが off のままだと JIT で 1.5 倍遅い |
+| まだ使うべきでない | MAUI の部品 | iOS・Mac Catalyst の CoreCLR(JIT を使えない)で動くかを確かめていない |
+| アプリしだい | CoreCLR だけの TFM のライブラリ(`net11.0-windows`、ASP.NET Core の共有フレームワークに依存するもの)、生成器が利用者のアセンブリに出すコード | 動くが、得はアプリも on のときに出る。ライブラリだけ on では素通しの形が遅くなる |
+| 変わらない | async void、async iterator | 0x2000 が付かず、従来の変換のまま |
+
+**注意:** `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` を付けたメソッドと、await の前で stackalloc を使う async メソッドも、11.0.0 では runtime-async になり、動きは off と同じだった(公式の文書の「プールするビルダーは対象外」、仕様の「localloc を禁じる」と違う。ビルダーの属性を無視することは [dotnet/roslyn#84061](https://github.com/dotnet/roslyn/issues/84061) で議論中)。止め方は `Features` から `runtime-async=on` を外すことで、文書の `<UseRuntimeAsync>false</UseRuntimeAsync>` は効かない。IL を書き換える道具は runtime-async の IL に対応した版が要る(例: [open-telemetry/opentelemetry-dotnet-instrumentation#5447](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/issues/5447))。→ [測定結果](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md)
 
 ---
 
@@ -4201,9 +4286,9 @@ Holder フィールドターゲットはコンパイル済みクロージャに�
 **目的:** Emit(GEN-01)が使えない Native AOT / iOS の経路で、`ConstructorInfo.Invoke` / `PropertyInfo.SetValue` が呼び出しごとに確保する `object?[]` を、`ConstructorInvoker` / `MethodInvoker`(.NET 8+)または `CreateDelegate<T>` で消す。
 
 - `ci.Invoke(new object?[] { … })` は 1 回 **24 + 8n バイト**。`pi.SetValue` は CoreCLR では配列を作らないが、**Native AOT と Mono では内部で 32 バイト**確保する
-- `ConstructorInvoker` / `MethodInvoker` は引数 4 個までを直接受け、それ以上は `Span` で受ける。工場を 1 回作るコストは増えるが、数回呼べば元が取れる
+- `ConstructorInvoker` / `MethodInvoker` は引数 4 個までを直接受け、それ以上は `Span` で受ける。工場を 1 回作るコストは増えるが、数回呼べば元が取れる。消せる引数配列がない引数なしのメソッドでも `MethodInfo.Invoke(target, null)` より速い
 - 署名が静的に分かるなら `mi.CreateDelegate<Func<TSource, TDestination>>()` が最速。**`in` 引数は型引数にできない**ので、その場合だけ `MethodInvoker` にする
-- 例外の包み方が変わる。`Invoke` は `TargetInvocationException` で包み、Invoker 系は包まない。経路間で揃えるなら、配列を使わない側にも `BindingFlags.DoNotWrapExceptions` を付ける
+- 例外の包み方が変わる。`Invoke` は `TargetInvocationException` で包み、Invoker 系は包まない。経路間で揃えるなら、配列を使わない側にも `BindingFlags.DoNotWrapExceptions` を付ける。引数の変換(拡大変換・列挙から基底の整数)は `Invoke` と Invoker 系で同じで、違うのは包みだけ
 
 ```csharp
 // ❌ 呼び出しごとに object?[] を確保し、例外を TargetInvocationException で包む
@@ -4214,12 +4299,28 @@ private static readonly ConstructorInvoker Invoker = ConstructorInvoker.Create(c
 var instance = Invoker.Invoke(boxedValue);
 ```
 
-**実測結果(net11 / x86-64-v4、JIT と NativeAOT):** 引数 1 個のコンストラクタは JIT で **9.43 ns・56 B → Invoker 5.25 ns・24 B(0.56 倍)→ 型つきデリゲート 3.21 ns・24 B(0.34 倍)**、NativeAOT で **18.0 ns・56 B → 15.4 ns・24 B(0.86 倍)→ 3.58 ns・24 B(0.20 倍)**。setter は JIT の `SetValue` が **6.40 ns・0 B**(CoreCLR は配列を作らない)、NativeAOT が **20.4 ns・32 B → 13.2 ns・0 B(0.65 倍)→ 3.71 ns・0 B(0.18 倍)**。どの形にも残る 24 B は生成したインスタンスそのもの(ベンチは引数を事前に箱へ入れてある)。別環境(Zen 3 機)では、引数 16 個が **225.0 ns・264 B → 145.9 ns・112 B**、**getter は逆に悪くなる: `MethodInvoker` は `GetValue` より遅く(JIT で 10.97 → 12.78 ns、NativeAOT で 21.0 → 25.4 ns、どちらも 24 B)、効くのは型つきデリゲートだけ(3.04 ns / 6.64 ns、箱なし)**。→ [測定結果](benchmarks/results/GEN-03-ReflectionInvoke.md)
+**実測結果(net11 / x86-64-v4、JIT と NativeAOT):** 引数 1 個のコンストラクタは JIT で **9.43 ns・56 B → Invoker 5.25 ns・24 B(0.56 倍)→ 型つきデリゲート 3.21 ns・24 B(0.34 倍)**、NativeAOT で **18.0 ns・56 B → 15.4 ns・24 B(0.86 倍)→ 3.58 ns・24 B(0.20 倍)**。setter は JIT の `SetValue` が **6.40 ns・0 B**(CoreCLR は配列を作らない)、NativeAOT が **20.4 ns・32 B → 13.2 ns・0 B(0.65 倍)→ 3.71 ns・0 B(0.18 倍)**。どの形にも残る 24 B は生成したインスタンスそのもの(ベンチは引数を事前に箱へ入れてある)。引数なしのメソッドは JIT で **6.32 → `MethodInvoker` 5.79 ns(0.92 倍)**、NativeAOT で **13.3 → 11.5 ns(0.87 倍)**、void は 4.77 → 3.97 ns(0.83 倍)/ 10.6 → 8.98 ns(0.85 倍)。getter は JIT で `GetValue` **6.59 → `MethodInvoker` 5.71 ns(0.87 倍)**、NativeAOT では 11.7 vs 11.6 ns で同等、型つきデリゲートは 2.08 / 3.57 ns(箱なし)。別環境(Zen 3 機)では、引数 16 個が **225.0 ns・264 B → 145.9 ns・112 B**。→ [測定結果](benchmarks/results/GEN-03-ReflectionInvoke.md)
+
+**実行の構成で順位が入れ替わる(引数なしの生成、net11 / x86-64-v4):** ① JIT、② `PublishAot=true` のプロジェクトを `dotnet run`(JIT は動くが `IsDynamicCodeCompiled` が false)、③ 発行した Native AOT。割り当てはフラグ付きの `Activator` 以外 24 B。
+
+| 形 | ① | ② | ③ |
+|---|---:|---:|---:|
+| `Activator.CreateInstance(type)` | 3.64 ns | 5.94 ns | **30.6 ns** |
+| `Activator.CreateInstance<T>()` | 4.24 ns | 6.11 ns | **4.63 ns** |
+| `ConstructorInvoker.Invoke()` | 4.53 ns | **49.8 ns** | 11.7 ns |
+| `ci.Invoke(null)` | 5.32 ns | **51.9 ns** | 8.85 ns |
+| `ci.Invoke(BindingFlags.DoNotWrapExceptions, null, null, null)` | 5.16 ns | **51.0 ns** | 8.70 ns |
+| `Activator.CreateInstance(type, Public \| Instance \| DoNotWrapExceptions, null, null, null)` | 67.7 ns・280 B | 86.5 ns・280 B | 83.8 ns・264 B |
+
+②では Invoker 系と `ci.Invoke` が①の約 10 倍になり、`Activator` の 2 形だけが①に近い。③では `Activator.CreateInstance(Type)` が `ci.Invoke` の 3.5 倍で、型引数で呼べる `Activator.CreateInstance<T>()` が最速。`DoNotWrapExceptions` を付けること自体の差は 3 構成とも誤差の範囲。②の測り方は [benchmark-methodology](docs/benchmark-methodology.md) の NativeAOT の節
 
 **注意:**
 
 - 値型引数の箱は残る。完全に消すには `CreateDelegate<T>` の型つき経路か GEN-02(Source Generator)
-- **置き換える価値があるのは setter とコンストラクターだけ。** getter には消せる引数配列がないので `MethodInvoker` は層が増えるだけで、名前で実行時に引くプロパティは `CreateDelegate<T>` を使えない(プロパティの型がコンパイル時に決まらず、`MakeGenericMethod` は AOT で使えない)。setter は Invoker・getter は素の `GetValue` という反射アクセサーの形は、見落ちではなく正しい
+- **getter は置き換えても得が小さい。** `MethodInvoker` は JIT で 0.87 倍、NativeAOT では同等(AOT の `GetValue` は `GetMethod.Invoke` より速い経路を持ち、11.7 vs 13.2 ns。JIT では 2 つに差はない)。名前で実行時に引くプロパティは `CreateDelegate<T>` を使えない(プロパティの型がコンパイル時に決まらず、`MakeGenericMethod` は AOT で使えない)。setter は Invoker・getter は素の `GetValue` という反射アクセサーの形でも損はない
+- **③では `Activator.CreateInstance(Type)` を避ける。** 型引数で呼べるなら `Activator.CreateInstance<T>()`、呼べないなら `ConstructorInfo.Invoke`(上の表で 30.6 ns に対し 4.63 / 8.85 ns)
+- **フラグ付きの `Activator.CreateInstance(Type, BindingFlags, …)` は使わない。** どの構成でも最も遅く 264〜280 B 確保し、型の注釈に `PublicConstructors | NonPublicConstructors` を求める
+- ②は `PublishAot=true` のプロジェクトを `dotnet run` したときに出る(発行していないので JIT のまま)。②と③は `RuntimeFeature` では同じ値で、JIT の有無は `JitInfo.GetCompiledMethodCount()`(③だけ 0。ReadyToRun で発行したアプリも 0 にならない)で見分ける
 - `Invoker` 系は .NET 8 以降。`net8.0` を含む多ターゲットでは、コレクション式の `Span` 渡しでコンパイラが internal な `InlineArray` 型を生成し、DLL が 3〜4 KB 増える
 - 💥 包まなくなると `Type.Missing`・インデクサー・自作 `ConstructorInfo` などで例外の型が変わる。AOT の経路を JIT の経路(Emit 版は包まない)に揃える向きの変更として扱う
 
@@ -4245,9 +4346,10 @@ var instance = Invoker.Invoke(boxedValue);
 | 手書きの桁整形ループ(右詰めシフト・逆順書き) | `TryFormat` 内部が桁数計算・2 桁テーブル・アンロール済み | TryFormat の 2.5〜4.8 倍遅 | [R-16](docs/rejected-patterns.md) |
 | 自前ハッシュループ(FNV-1a 等) | `string.GetHashCode` / XxHash3 がベクトル化済み | 64 文字以降で自前が逆転負け | [BIT-04](benchmarks/results/BIT-04-XxHash3.md) |
 | エスケープしないボックスの回避 | エスケープ解析がスタック化(0.004 ns) | STK-05 実測例 | [STK-05](#-stk-05-ボックス化回避と頻出値キャッシュ) |
+| メソッドの外へ出ない小さい配列(長さが定数)を `stackalloc` へ書き換え | エスケープ解析がスタックに置く(16・64・256 B、stackalloc と同じ時間) | BDN 割り当てゼロ実測(net10・net11)。インライン化しない呼び先へ渡すと 40〜280 B | [STK-06](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 | 末尾要素の事前タッチによる境界チェック誘導 | ヒントなしで同一(全バリアント差なし) | net10 / net8 実測(当時) | [R-15](docs/rejected-patterns.md) |
 
-**読み方:** ここに載っている形は「書いても壊れない」が、**書く理由がもうない**。手書きが依然必要な境界(複合条件の範囲チェック、実行時サイズのマスク、複数 Span の同時走査、エスケープするボックス等)は各パターン本文・不採用記録の「代わりにやること」を参照。
+**読み方:** ここに載っている形は「書いても壊れない」が、**書く理由がもうない**。手書きが依然必要な境界(複合条件の範囲チェック、実行時サイズのマスク、複数 Span の同時走査、エスケープするボックス等)は各パターン本文・不採用記録の「代わりにやること」を参照。エスケープ解析によるスタック化は定常(Tier1)の話で、起動直後は Tier1 に上がるまで割り当てる(続けて 10 万回呼んでもまだ上がらないことがある。`DOTNET_TieredCompilation=0` なら 1 回目から 0 B)。単相の列挙子は PGO に頼るので、PGO のない Native AOT と `TieredCompilation=0` では確保する。逃げないボックスと小さい配列は Native AOT でも消えるが、配列をヘルパーに渡す形はインライン化されないと確保する(「⚠️ AOT では前提が変わる項目」)。
 
 ---
 
@@ -4269,9 +4371,9 @@ var instance = Invoker.Invoke(boxedValue);
 | 空白探索用の自前 `SearchValues` | `IndexOfAnyWhiteSpace` 系 API が同じ探索器を使う | 19.0 vs 19.0 ns、同サイズのコード | [E1](benchmarks/results/NET11-Revalidation.md#e1-whitespacesearchbenchmark) |
 | `Sse2.UnpackLow` / `UnpackHigh` によるインターリーブ | portable な `Vector128.ZipLower` / `ZipUpper` | 命令列一致 | [E4](benchmarks/results/NET11-Revalidation.md#e4-vectorlaneapibenchmark) |
 | `Span.Sort` に struct 比較子を渡すのを避ける | struct 比較子を箱に入れず特殊化 | 4,014 ns・88 B → 603 ns・0 B | [E2](benchmarks/results/NET11-Revalidation.md#e2-spansortcomparerbenchmark) |
-| 確保を避けるための async 消去 / `ValueTask`(runtime-async を有効にした場合) | JIT が async を下位変換し、途中の Task を作らない | 73 → 0 B | [D1](benchmarks/results/ASY-01-AsyncElision.md) |
+| 確保を避けるための async 消去 / `ValueTask`(runtime-async を有効にしたアプリ。ライブラリの `lib/net11.0` は除く) | JIT が async を下位変換し、途中の Task を作らない | 73 → 0 B | [D1](benchmarks/results/ASY-01-AsyncElision.md) |
 
-**読み方:** net10 の表と同じく「書いても壊れない」が、net11 では書く理由がない。回避策を外せるのはターゲットから `net10.0` が外れた時点。runtime-async はオプトインで、既定のコンパイルでは ASY-01 / ASY-05 の根拠はそのまま残る。
+**読み方:** net10 の表と同じく「書いても壊れない」が、net11 では書く理由がない。回避策を外せるのはターゲットから `net10.0` が外れた時点。runtime-async はオプトインで、既定のコンパイルでは ASY-01 / ASY-05 の根拠はそのまま残る。**ライブラリの `lib/net11.0` では有効にできない**(Blazor WebAssembly の Mono が `PlatformNotSupportedException` で断る)ので、ライブラリの素通しと `ValueTask` の書き方は残す。使う所・まだ使わない所は [ASY-09](#-asy-09-runtime-async-の使い所)。
 
 **net11 で遅くなったもの(2 プロセスで再現、判定は不変):** `ArrayPool<byte>.Shared` の Rent/Return 1.26〜1.31 倍([BUF-05](#-buf-05-一時バッファの段階戦略stackalloc--arraypool-統合))、`Environment.TickCount64` 1.39〜1.41 倍([SYS-01](#️-sys-01-低コストの時刻経過時間取得))、容量制限ありのチャネル 1.24〜1.27 倍([ASY-02](#-asy-02-systemthreadingchannels-による生産者消費者))、`await foreach` 1.17〜1.18 倍([ASY-04](#-asy-04-iasyncenumerable-のコスト認知と使い分け))、PipeReader 1.06 倍([SEQ-05](#-seq-05-長さ未知ストリームの読み出し再確保コピー連鎖の排除))。単一プロセスで見えたそれ以外の net11 の遅れは、別プロセスでの再測定と逆アセンブリ比較で残らなかった(コード配置・Dynamic PGO・遠い呼び出し形。[docs/benchmark-methodology.md](docs/benchmark-methodology.md) の落とし穴 11、不採用手法 R-24)。
 
@@ -4288,8 +4390,10 @@ var instance = Invoker.Invoke(boxedValue);
 | 小さなヘルパーのインライン化(JIT-01) | 既定ポリシーが自動でインライン化(属性は差なし) | **実測: 予測どおりで、今回の AOT 再測定で最大の振れ幅。** 既定ポリシーがインライン化を拒否し(`DefaultPolicy` 1,392 ns と `NoInline` 1,395 ns が一致)、`AggressiveInlining` が **0.69 倍**の価値を持つ。JIT のインライン化済み既定すら上回る | ヒューリスティクスが断りうる小さなホットヘルパー(ループを含むものは筆頭)には **`AggressiveInlining` を明示する**。JIT では無コスト、AOT では決定的 |
 | `AggressiveOptimization` | Dynamic PGO を無効化するため**かえって遅くなりうる** | **実測: 予測どおりで、JIT 側の代償は深刻。** PGO に依存する形(ループ内のインターフェースディスパッチ)では JIT で **5.79 倍**、依存しない直線的な算術でも 1.26 倍。AOT では 0.95 / 1.02 倍で完全に不活性 | **新規コードには付けない**が、既存コードから外すかは形状で判断する(JIT-01 の適用実測表を参照)— ホットパスに投機できるディスパッチが無い場合、外すと tier-0 昇格のコストが露出して最大 1.31 倍悪化する。AOT では本当に何も起きない。→ [測定結果](benchmarks/results/LAB-AotAssumptions.md) |
 | 実行時コード生成(GEN-01) | Emit の最良形はコンパイル済みと同等 | `PlatformNotSupportedException`(AOTP-01) | Source Generator(GEN-02)へ置換する |
+| 引数なしの生成(GEN-03) | `Activator.CreateInstance(Type)` が最速(3.64 ns)、`ci.Invoke` 5.32 ns | **順位が反転する。** `Activator.CreateInstance(Type)` は 30.6 ns で `ci.Invoke`(8.85 ns)の 3.5 倍、`Activator.CreateInstance<T>()` は 4.63 ns。`PublishAot` のプロジェクトを `dotnet run` した段階では、逆に Invoker 系が約 10 倍になる | 型引数で呼べるなら `CreateInstance<T>()`、呼べないなら `ConstructorInfo.Invoke` |
 | Type キーのハッシュ取得元(TYP-07) | `TypeHandle.Value` が仮想 `GetHashCode` 比 hit 0.62 倍 | **順位が反転する。** 仮想呼び出しが 3 者中最速になる(型グラフが閉じているため静的に脱仮想化される)。それに対し handle は hit 1.08 倍 / miss 1.19 倍、identity は 1.18 倍 / 1.23 倍 | **素の `type.GetHashCode()` を使う。** ハンドル手法はここでは悪化要因。なお 8 バイト整列は AOT でも成立するので `>> 3` 自体は正しいまま、割に合わなくなるだけ |
 | Type キー辞書のキー型(TYP-07 補遺) | `RuntimeTypeHandle` キーが hit 0.72 倍、`TypeHandle.Value` の class comparer も同値 | **前提は変わらず差が広がる。** `Dictionary<Type>` は comparer へのインターフェース呼び出しが devirt されず JIT の 2 倍遅くなり、`RuntimeTypeHandle` キーは値型キー経路のまま hit 0.50 倍・miss 0.62 倍。class comparer は 0.94 / 1.03 倍(ディスパッチ形 1.11 倍)で無効 | **AOT を出荷するなら `RuntimeTypeHandle` キー(ALC の回収がなければ `IntPtr` キー)。** comparer 方式は選ばない |
+| エスケープ解析と PGO に頼る 0 B(STK-03・STK-06・net10 の表) | 単相の `IEnumerable<int>` は配列の 1.06 倍・0 B、メソッドの外へ出ない `new byte[16〜256]` は 0 B | **実測: インライン化と PGO の差で確保する。** 単相の `IEnumerable<int>` は 15.3 倍・32 B。`new byte[N]` は同じメソッドの中だけで使えば 0 B だが、属性のない小さいヘルパー(`Span` を受けて埋めて足す)に渡すと 40〜280 B(JIT はそのヘルパーをインライン化して 0 B)。逃げないボックスは 0 B | AOT で出すなら struct 列挙子(STK-03、AOT でも 0.99 倍・0 B)と `stackalloc`(STK-06、0 B)を手で書く。→ [測定結果](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 
 **逆に AOT で有利になる項目(実測):** TYP-04 / TYP-06 のような型初期化子ベースのキャッシュや静的テーブルは、確かに初回から最適化済みで動く。cold-start プローブでは AOT が**バッチ 1 の時点で定常値 1.20 ns** に到達しその後まったく動かないのに対し、JIT は到達までに約 1 万回の呼び出しを要し、途中で **1 呼び出しあたり 3,418 ns の Tier1 再コンパイルのスパイク**を通過する。AOT の定常値自体も **2.9 倍高速**(1.20 対 3.45 ns)。ただし AOT で型別成果物を事前計算すべき理由としてより強いのは代替手段の方で、呼び出し箇所でリフレクションによって再計算すると **AOT では約 125 ns/回、JIT では約 4.85 ns/回** — 約 26 倍悪く、しかも改善しない。→ [測定結果](benchmarks/results/LAB-AotAssumptions.md)。なお R-01(`typeof` 演算子自体のキャッシュ)の部分は AOT で**未検証**。
 
@@ -4310,7 +4414,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-05 | class 要素配列への ArrayPool 適用 | 要素個別の確保が残り効果なし〜逆効果 |
 | R-06 | 自前ソート実装 | BCL の `Span.Sort` が約 9 倍速い |
 | R-07 | 候補 2〜3 文字での `SearchValues` | `IndexOfAny(char, char)` 専用オーバーロードが速い |
-| R-08 | `FrozenDictionary` の無条件採用 | 構築 15〜20 倍、キー集合次第で検索も逆転 |
+| R-08 | `FrozenDictionary` の無条件採用 | 構築 5〜11 倍、キー集合次第で検索も逆転 |
 | R-09 | Span で書ける処理の `fixed` ポインタ化 | 同速か遅い(固定コストが載る) |
 | R-10 | readonly フィールド化による JIT 最適化の期待 | インライン化される限り差は測定不能 |
 | R-11 | static メソッド直バインドデリゲートの保持 | thunk 経由で最も遅い呼び出し形態になりうる |
@@ -4324,7 +4428,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-19 | パターンとしての「P/Invoke 高速化」(LibraryImport / SuppressGCTransition) | LibraryImport は標準の宣言方法、SuppressGCTransition は利得なし |
 | R-20 | `[UnscopedRef]` による ref 返しアクセサ(性能目的) | get/set ペア比 1.02〜1.07 倍・両機とも信頼区間重複で改善なし(コードサイズ差はアラインメント nop) |
 | R-21 | `Unsafe.ByteOffset` による ref からの index 復元 | index を持ち回る形の 1.45〜1.52 倍・コードも大きい(R-02 と同じ結論) |
-| R-22 | 汎用キーの自作ハッシュ表(ankerl::unordered_dense 方式) | 出典の 3.8 倍高速と逆に、同一ハッシュでも `Dictionary` より 1.48 倍遅い(x86-64-v3 でも 1.40 倍) |
+| R-22 | 汎用キーの自作ハッシュ表(ankerl::unordered_dense 方式) | 出典の 3.8 倍高速と逆に、`Dictionary` より 1.48 倍遅い(x86-64-v3 でも遅い)。差の大半は `Dictionary` が string に使う非ランダム化のハッシュで、自作表は公開 API でそれを呼べない |
 | R-23 | InlineArray + ヒープスピルの小容量リスト(SmallVec) | 溢れると容量指定 `List<T>` に 1.76 倍負け・確保も多い。上限既知なら STK-08 で足りる |
 | R-24 | 単一プロセスで見えた net11 の遅れに合わせたコードの組み替え | net11 の遅れ 10 件中 5 件が別プロセスで消えた。原因は配置・PGO のブロック配置・遠い呼び出し形で、生成コードの退行ではない |
 
@@ -4340,7 +4444,7 @@ var instance = Invoker.Invoke(boxedValue);
 | 単一 Span ループの `GetReference` + `Unsafe.Add` 化 | 標準 for で境界チェック除去済み。1.07〜1.13 倍遅 | 索引形の `for` | R-02 |
 | 手動 ref 走査(単一 / 複数 Span・配列) | 索引形は境界チェック除去 + 自動ベクトル化済み。手動化は複数 Span で 1.46 倍遅 | 索引形の `for` | [R-02](docs/rejected-patterns.md) |
 | 配列走査の `GetArrayDataReference` 化 | 逐次で 1.30 倍遅、ランダムでも差なし | 索引形の `for` | [MEM-02](#-mem-02-struct-要素配列--ref-アクセスデータ指向レイアウト) |
-| 読み取り専用辞書の無条件 `FrozenDictionary` 化 | 構築 7.4〜10.2 倍、検索利得なし(string キー) | `Dictionary` か名前スイッチ(COL-04) | R-08 |
+| 読み取り専用辞書の無条件 `FrozenDictionary` 化 | 構築 5〜11 倍、検索利得なし(string キー・int キー) | `Dictionary` か名前スイッチ(COL-04) | R-08 |
 | インスタンスフィールドへの性能目的 `readonly` | 生成コード同一(オフセット以外) | 設計意図としてのみ付与 | R-10 |
 | `Span.CopyTo` の `Unsafe.CopyBlockUnaligned` 置換 | 可変長は同じ Memmove へ到達(誤差) | `CopyTo` | R-14 |
 | 手書きの桁詰め整形ループ(右詰めシフト・逆順書き) | `TryFormat` + `Fill` の 2.5〜4.8 倍遅 | `TryFormat` + `Fill` | R-16 |
@@ -4435,6 +4539,8 @@ var instance = Invoker.Invoke(boxedValue);
 | 同期完了が多い非同期 API | ASY-05 |
 | 多数ジョブの時刻管理 | ASY-06 |
 | 大きなペイロードの送受信 | ASY-07 |
+| 取り消されうる Task の待ち | ASY-08 |
+| runtime-async を有効にするか | ASY-09 |
 | DB リーダーの列解決 | DAT-01 |
 | Emit 生成コード自体の高速化 | GEN-01(AOT 非互換) |
 | AOT でのリフレクション呼び出し | GEN-03 |

@@ -1,5 +1,6 @@
 namespace PerformancePatterns.Benchmarks.Lab;
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 using BenchmarkDotNet.Attributes;
@@ -135,6 +136,8 @@ public class ReflectionGetterBenchmark
 {
     private static readonly PropertyInfo Property = typeof(AccessorTarget).GetProperty(nameof(AccessorTarget.Value))!;
 
+    private static readonly MethodInfo GetMethod = Property.GetMethod!;
+
     private static readonly MethodInvoker GetterInvoker = MethodInvoker.Create(Property.GetMethod!);
 
     private static readonly Func<AccessorTarget, int> TypedGetter = Property.GetMethod!.CreateDelegate<Func<AccessorTarget, int>>();
@@ -149,6 +152,9 @@ public class ReflectionGetterBenchmark
     [Benchmark]
     public int GetWithMethodInvoker() => (int)GetterInvoker.Invoke(target)!;
 
+    [Benchmark]
+    public int GetWithGetMethodInvoke() => (int)GetMethod.Invoke(target, null)!;
+
     // ✅ A typed delegate built once - no boxing at all
     [Benchmark]
     public int GetWithTypedDelegate() => TypedGetter(target);
@@ -158,9 +164,211 @@ public class ReflectionGetterBenchmark
         var benchmark = new ReflectionGetterBenchmark();
         if ((benchmark.GetWithGetValue() != 42) ||
             (benchmark.GetWithMethodInvoker() != 42) ||
+            (benchmark.GetWithGetMethodInvoke() != 42) ||
             (benchmark.GetWithTypedDelegate() != 42))
         {
             throw new InvalidOperationException("Verify failed. ReflectionGetter");
+        }
+    }
+}
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class ReflectionCreateBenchmark
+{
+    private const DynamicallyAccessedMemberTypes Constructors = DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors;
+
+    private const BindingFlags CreateFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DoNotWrapExceptions;
+
+    private static readonly ConstructorInfo Constructor = typeof(AccessorTarget).GetConstructor(Type.EmptyTypes)!;
+
+    private static readonly ConstructorInvoker Invoker = ConstructorInvoker.Create(Constructor);
+
+    [DynamicallyAccessedMembers(Constructors)]
+    private readonly Type targetType = typeof(AccessorTarget);
+
+    [Benchmark(Baseline = true)]
+    public object ActivatorCreateInstanceType() => Activator.CreateInstance(targetType)!;
+
+    [Benchmark]
+    public object ActivatorCreateInstanceGeneric() => Activator.CreateInstance<AccessorTarget>();
+
+    [Benchmark]
+    public object ConstructorInvokerInvoke() => Invoker.Invoke();
+
+    [Benchmark]
+    public object ConstructorInfoInvoke() => Constructor.Invoke(null);
+
+    [Benchmark]
+    public object ConstructorInfoInvokeDoNotWrap() => Constructor.Invoke(BindingFlags.DoNotWrapExceptions, null, null, null);
+
+    [Benchmark]
+    public object ActivatorCreateInstanceFlags() => Activator.CreateInstance(targetType, CreateFlags, null, null, null)!;
+
+    public static void Verify()
+    {
+        var benchmark = new ReflectionCreateBenchmark();
+        var created = new[]
+        {
+            benchmark.ActivatorCreateInstanceType(),
+            benchmark.ActivatorCreateInstanceGeneric(),
+            benchmark.ConstructorInvokerInvoke(),
+            benchmark.ConstructorInfoInvoke(),
+            benchmark.ConstructorInfoInvokeDoNotWrap(),
+            benchmark.ActivatorCreateInstanceFlags(),
+        };
+        foreach (var value in created)
+        {
+            if (value is not AccessorTarget { Value: 0 })
+            {
+                throw new InvalidOperationException("Verify failed. ReflectionCreate");
+            }
+        }
+
+        var throwingType = typeof(ThrowingDefaultTarget);
+        var throwing = throwingType.GetConstructor(Type.EmptyTypes)!;
+        ExpectWrapped(() => Activator.CreateInstance(throwingType));
+        ExpectWrapped(Activator.CreateInstance<ThrowingDefaultTarget>);
+        ExpectWrapped(CreateNew<ThrowingDefaultTarget>);
+        ExpectUnwrapped(() => Activator.CreateInstance(throwingType, CreateFlags, null, null, null));
+        ExpectUnwrapped(() => throwing.Invoke(BindingFlags.DoNotWrapExceptions, null, null, null));
+        ExpectUnwrapped(() => ConstructorInvoker.Create(throwing).Invoke());
+    }
+
+    private static T CreateNew<T>()
+        where T : new() => new();
+
+    private static void ExpectWrapped(Func<object?> create)
+    {
+        try
+        {
+            create();
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is InvalidOperationException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Verify failed. ReflectionCreate wrapping");
+    }
+
+    private static void ExpectUnwrapped(Func<object?> create)
+    {
+        try
+        {
+            create();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Verify failed. ReflectionCreate unwrapped");
+    }
+}
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class ReflectionMethodBenchmark
+{
+    private static readonly MethodInfo Method = typeof(AccessorTarget).GetMethod(nameof(AccessorTarget.Twice))!;
+
+    private static readonly MethodInvoker Invoker = MethodInvoker.Create(Method);
+
+    private static readonly Func<AccessorTarget, int> TypedMethod = Method.CreateDelegate<Func<AccessorTarget, int>>();
+
+    private readonly AccessorTarget target = new(21);
+
+    [Benchmark(Baseline = true)]
+    public int InvokeWithMethodInfo() => (int)Method.Invoke(target, null)!;
+
+    [Benchmark]
+    public int InvokeWithMethodInvoker() => (int)Invoker.Invoke(target)!;
+
+    [Benchmark]
+    public int InvokeWithTypedDelegate() => TypedMethod(target);
+
+    public static void Verify()
+    {
+        var benchmark = new ReflectionMethodBenchmark();
+        if ((benchmark.InvokeWithMethodInfo() != 42) ||
+            (benchmark.InvokeWithMethodInvoker() != 42) ||
+            (benchmark.InvokeWithTypedDelegate() != 42))
+        {
+            throw new InvalidOperationException("Verify failed. ReflectionMethod");
+        }
+
+        VerifyConversion(nameof(ConversionTarget.Widen), 7, 7L);
+        VerifyConversion(nameof(ConversionTarget.Underlying), DayOfWeek.Friday, 5);
+        VerifyConversion(nameof(ConversionTarget.Widen), "7", null);
+        VerifyConversion(nameof(ConversionTarget.Underlying), 5L, null);
+    }
+
+    private static void VerifyConversion(string name, object argument, object? expected)
+    {
+        var method = typeof(ConversionTarget).GetMethod(name)!;
+        var viaMethodInfo = Capture(() => method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [argument], null));
+        var viaInvoker = Capture(() => MethodInvoker.Create(method).Invoke(null, argument));
+        if (!Equals(viaMethodInfo, viaInvoker) || ((expected is not null) && !Equals(viaMethodInfo, expected)))
+        {
+            throw new InvalidOperationException($"Verify failed. ReflectionMethod conversion {name}");
+        }
+    }
+
+    private static object? Capture(Func<object?> invoke)
+    {
+        try
+        {
+            return invoke();
+        }
+        catch (ArgumentException ex)
+        {
+            return ex.GetType();
+        }
+    }
+}
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class ReflectionVoidMethodBenchmark
+{
+    private static readonly MethodInfo Method = typeof(AccessorTarget).GetMethod(nameof(AccessorTarget.Reset))!;
+
+    private static readonly MethodInvoker Invoker = MethodInvoker.Create(Method);
+
+    private static readonly Action<AccessorTarget> TypedMethod = Method.CreateDelegate<Action<AccessorTarget>>();
+
+    private readonly AccessorTarget target = new();
+
+    [Benchmark(Baseline = true)]
+    public int InvokeWithMethodInfo()
+    {
+        Method.Invoke(target, null);
+        return target.Value;
+    }
+
+    [Benchmark]
+    public int InvokeWithMethodInvoker()
+    {
+        Invoker.Invoke(target);
+        return target.Value;
+    }
+
+    [Benchmark]
+    public int InvokeWithTypedDelegate()
+    {
+        TypedMethod(target);
+        return target.Value;
+    }
+
+    public static void Verify()
+    {
+        var benchmark = new ReflectionVoidMethodBenchmark();
+        if ((benchmark.InvokeWithMethodInfo() != 42) ||
+            (benchmark.InvokeWithMethodInvoker() != 42) ||
+            (benchmark.InvokeWithTypedDelegate() != 42))
+        {
+            throw new InvalidOperationException("Verify failed. ReflectionVoidMethod");
         }
     }
 }
@@ -179,9 +387,25 @@ public sealed class AccessorTarget
     public int Value { get; set; }
 
     public static AccessorTarget Create(int value) => new(value);
+
+    public int Twice() => Value * 2;
+
+    public void Reset() => Value = 42;
 }
 
 public sealed class ThrowingTarget
 {
     public ThrowingTarget(int value) => throw new ArgumentOutOfRangeException(nameof(value));
+}
+
+public sealed class ThrowingDefaultTarget
+{
+    public ThrowingDefaultTarget() => throw new InvalidOperationException();
+}
+
+public static class ConversionTarget
+{
+    public static long Widen(long value) => value;
+
+    public static int Underlying(int value) => value;
 }
