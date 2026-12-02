@@ -39,7 +39,7 @@ Native AOT・トリミング対応ライブラリを実装するためのパタ�
 | [AOTP-10](#aotp-10-regexoptionscompiled--動的パターン) | RegexOptions.Compiled / 動的パターン | 低〜中 | 遅くなる(例外は出ない) | \[GeneratedRegex\] |
 | [AOTP-11](#aotp-11-インターフェース経由のプロパティのメタデータ) | インターフェース経由のプロパティのメタデータ | 中 | `GetRuntimeProperty` が null を返し `NullReferenceException` | 要求を広げる / 生成アクセサ |
 | [AOTP-12](#aotp-12-値型の配列の実行時生成) | 値型の配列の実行時生成 | 中 | `'S[]' is missing native code or metadata` | 配列の型を参照して残す |
-| [AOTP-13](#aotp-13-nullable-を型引数にした総称の型テスト) | Nullable を型引数にした総称の型テスト | 中 | .NET 10 で返らない | `o is T` の後で `(T)o` |
+| [AOTP-13](#aotp-13-nullable-を型引数にした総称の型テスト) | Nullable を型引数にした総称の型テスト | 中 | .NET 10 で返らない | .NET 11 で発行し、発行した exe で確かめる |
 
 ### AOTP-01: Reflection.Emit
 
@@ -172,11 +172,11 @@ private static partial Regex LikeEscapePattern();
 
 ### AOTP-13: Nullable を型引数にした総称の型テスト
 
-**問題:** 総称のメソッドで変数を受ける型テスト `o is T t` を書き、`T` が `Nullable<U>`(`int?`・`DayOfWeek?` など)だと、.NET 10 の Native AOT(ILCompiler 10.0.15)で**返らなくなる**(例外は出ない)。変数のない `o is T` は返る。同じ `T` でほかの総称の形も使うプログラムでは返ることがあり、**結果が実行ファイルの内容で変わる**。JIT と .NET 11 の Native AOT(11.0.0)は、どの形でも返る。
+**問題:** `T` が `Nullable<U>`(`int?`・`DayOfWeek?` など)のとき、`object` を `T` で型テストして `T` として取り出す総称のコードが、.NET 10 の Native AOT(ILCompiler 10.0.15)で**返らなくなることがある**(例外は出ない)。`o is T t` も `o is T` の後の `(T)o` も、値を返す・`out` に書く・別の総称のメソッドへ渡す・`Equals` で比べる形で返らなかった。一方、値をデリゲートへ渡すローカル関数の中・`default(T) is null` の分岐と並べた形・`typeof(T)` を通して変換する落ち先(`(T)Convert.ChangeType(o, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T), …)`)がある形では返った。型テストだけ・キャストだけなら返る。**結果は周りのコードと実行ファイルの内容で変わる。** JIT と .NET 11 の Native AOT(11.0.0)は、確かめたどの形でも返った。
 
-**対策:** .NET 11 で直っている。.NET 10 を対象に含めるなら、総称のメソッドでは `o is T` で判定してから `(T)o` で取り出す(変数を受ける形を使わない)。
+**対策:** .NET 11 で直っているので、Native AOT のアプリは .NET 11 で発行する。**`o is T t` を `o is T` と `(T)o` に書き換えても避けられない。** `typeof(T)` を通して変換する落ち先があると確かめたどの形でも返ったが、確実な書き換えはないので、.NET 10 を対象に含める間は形ごとに発行した実行ファイルで確かめる。
 
-**検出:** JIT では再現しない。Native AOT で発行した実行ファイルを時間制限を付けて動かし、打ち切りを失敗にする。
+**検出:** JIT では再現しない。Native AOT で発行した実行ファイルを時間制限を付けて動かし、打ち切りを失敗にする。**確かめの出力で `Nullable<U>` の値を箱に入れない**(`Console.WriteLine(long?)` は箱に入れる。`GetValueOrDefault()` を出す)。それだけで返らない形も返るので、何も確かめないまま通ってしまう。
 
 ---
 

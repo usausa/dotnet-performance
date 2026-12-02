@@ -39,7 +39,7 @@ A pattern catalog for building libraries that work under Native AOT and trimming
 | [AOTP-10](#aotp-10-regexoptionscompiled--dynamic-patterns) | RegexOptions.Compiled / dynamic patterns | Low–Medium | Slowdown (no exception) | \[GeneratedRegex\] |
 | [AOTP-11](#aotp-11-metadata-of-a-property-reached-through-an-interface) | Metadata of a property reached through an interface | Medium | `GetRuntimeProperty` returns null, then `NullReferenceException` | Widen the requirement / generated accessor |
 | [AOTP-12](#aotp-12-creating-an-array-of-a-value-type-at-runtime) | Creating an array of a value type at runtime | Medium | `'S[]' is missing native code or metadata` | Reference the array type so it survives |
-| [AOTP-13](#aotp-13-generic-type-tests-with-a-nullable-type-argument) | Generic type tests with a Nullable type argument | Medium | Never returns on .NET 10 | `o is T`, then `(T)o` |
+| [AOTP-13](#aotp-13-generic-type-tests-with-a-nullable-type-argument) | Generic type tests with a Nullable type argument | Medium | Never returns on .NET 10 | Publish on .NET 11; test the published exe |
 
 ### AOTP-01: Reflection.Emit
 
@@ -172,11 +172,11 @@ For dynamic patterns, consider replacing the regex with `string.StartsWith` / `c
 
 ### AOTP-13: Generic type tests with a Nullable type argument
 
-**Problem:** a type test that binds a variable, `o is T t`, in a generic method **never returns** under .NET 10 Native AOT (ILCompiler 10.0.15) when `T` is a `Nullable<U>` (`int?`, `DayOfWeek?` and so on); nothing throws. `o is T` without a variable returns. A program that also uses other generic forms with the same `T` may return, so **the outcome depends on what else is in the executable**. The JIT and .NET 11 Native AOT (11.0.0) return in every form.
+**Problem:** when `T` is a `Nullable<U>` (`int?`, `DayOfWeek?` and so on), generic code that type-tests an `object` against `T` and takes the value out as `T` **can never return** under .NET 10 Native AOT (ILCompiler 10.0.15); nothing throws. Both `o is T t` and `o is T` followed by `(T)o` hung when the value was returned, written to an `out` parameter, passed to another generic method or compared with `Equals`, while the same test returned inside a local function that handed the value to a delegate, next to a `default(T) is null` branch, or with a fallback that converts through `typeof(T)` (`(T)Convert.ChangeType(o, Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T), …)`). A type test alone or a cast alone returns. **The outcome depends on the surrounding code and on what else is in the executable.** The JIT and .NET 11 Native AOT (11.0.0) returned in every shape tested.
 
-**Mitigation:** fixed in .NET 11. When .NET 10 is still a target, test with `o is T` in generic methods and take the value out with `(T)o` (do not bind a variable).
+**Mitigation:** fixed in .NET 11, so publish Native AOT apps on .NET 11. **Rewriting `o is T t` as `o is T` plus `(T)o` does not avoid it.** A fallback that converts through `typeof(T)` returned in every shape tested, but no rewrite is guaranteed, so while .NET 10 is a target, check each shape with the published executable.
 
-**Detection:** it does not reproduce under the JIT. Run the executable published with Native AOT under a time limit and treat a timeout as a failure.
+**Detection:** it does not reproduce under the JIT. Run the executable published with Native AOT under a time limit and treat a timeout as a failure. **Do not box the `Nullable<U>` value in the check's own output** (`Console.WriteLine(long?)` boxes it; print `GetValueOrDefault()` instead): that alone made hanging shapes return, so the check passes without testing anything.
 
 ---
 
