@@ -338,7 +338,7 @@ The JIT rows of this run match the DisassemblyDiagnoser run above within 0.1 ns.
 
 ## Run 4a (HX 370): number of distinct delegate targets (`TypeKeyDispatchSweepBenchmark`, x86-64-v4, JIT)
 
-Five calls per invoke; `TargetCount` is how many distinct types the sequence cycles through (1 = the Single rows above, 5 = the Rotating rows). On Zen 5 the handle key wins at every count, so there is no target count at which this core flips; the B550H run of the same benchmark (see `docs/verification-handoff.ja.md`) is what locates the Zen 3 flip.
+Five calls per invoke; `TargetCount` is how many distinct types the sequence cycles through (1 = the Single rows above, 5 = the Rotating rows). On Zen 5 the handle key wins at every count, so there is no target count at which this core flips; the B550H run of the same benchmark (Run 4b below) is what locates the Zen 3 flip.
 
 ```
 
