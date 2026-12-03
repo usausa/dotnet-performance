@@ -2853,7 +2853,7 @@ for (var i = 0; i < span.Length; i++)
 
 **Effect and adoption conditions (measured):**
 
-- Lookups are no faster than `Dictionary` (string keys in the table below; int keys are 1.04 / 1.10 / 1.12x slower at 16 / 256 / 1024 entries). **Construction is 5-11x slower** (2.8-4.3x for int keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
+- Lookups are **faster with Frozen when the keys are ints from 0 in sequence or an enum** (0.32-0.36x at 4-256 entries, 0.49-0.58x under Native AOT, regardless of count). They are no faster for sparse int values (1.04 / 1.10 / 1.12x at 16 / 256 / 1024 entries, 1.28-1.32x at 8) or string keys (the table below). Composite keys: `(Type, Type?)` is faster at 4-64 entries (0.36-0.90x); `(int, int)` only at 4 entries (0.35-0.74x; 0.89-1.02x from 16). **Construction is 5-11x slower** (1.9-7.6x for int, enum and composite keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
 - For some key sets the lookup advantage reverses as well (measured: 1.15-1.31x slower than Dictionary for 64 enum names). Measure with real data before adopting
 
 **Re-verified on net11 (net11 / net10, x86-64-v4):** building is not cheaper on net11. The build ratio against `Dictionary` is 9.4 / 7.6 / 5.4x on net10 and 10.7 / 8.3 / 5.5x on net11 (16 / 256 / 1024 entries), with identical allocation. The net11 pre-sizing (#128300) applies only when a count-known sequence of `KeyValuePair` is passed without selectors (803 → 495 KB, 0.88x at 4,096 entries); the selector form already allocated that little on net10, and a sequence of unknown count is not helped. The adoption condition stays. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2868,6 +2868,7 @@ for (var i = 0; i < span.Length; i++)
 
 **For string keys there is no measurable lookup gain at any size — and at 1024 entries Frozen lookup is measurably slower.** Scaling up does not rescue the trade-off; the 5-10x construction cost is never amortized. Adopt it only when a lookup win is measurable on real data. For name resolution over a known key set, COL-04 (sampled hash table, 0.60-0.62x versus Dictionary) is the surer bet. The general record on the rejection side is R-08. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 - For dictionaries keyed by `Type`, a purpose-built implementation (TYP-01 style type slots, or an open-addressed type hash map) is about 3x faster than FrozenDictionary
+- Under Native AOT, Frozen is slower for 4 `(Type, Type?)` keys (1.00x for hits, 1.71x for misses); from 16 entries it is 0.77-0.87x under AOT too. Under AOT the `Dictionary` with `(Type, Type?)` keys is itself about 4x slower than under the JIT (18-33 us against 4.6-7.4 us for 1,024 lookups) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 - A `ReadOnlyDictionary` wrapper is reliably slower by the cost of the wrapper (to express immutability, expose `FrozenDictionary` or `IReadOnlyDictionary` instead)
 
 **AOT:** ✅ No issues
@@ -2915,7 +2916,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 - Up to about 8 entries: a chain of `string.Equals` ifs is among the fastest (0.17x versus `Enum.TryParse` for enum name resolution). At small sizes even a linear array scan beats a dictionary
 - From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
-- FrozenDictionary rarely comes out fastest at this scale (up to ~32 entries); it was never the fastest at any column count in the measurements
+- FrozenDictionary rarely comes out fastest at this scale (up to ~32 entries); it was never the fastest at any column count in the measurements (with string keys; for ints from 0 in sequence or enum keys Frozen takes 0.32-0.36x of `Dictionary` → COL-02)
 - `FrozenSet<string>.Contains` is faster for misses at some counts (against `HashSet<string>`: 0.52x at 4 entries and 0.66x at 64, 1.06x at 16 and 1.22x at 256). Hits are 0.94-1.06x, and with construction included it is 2.9-7.4x slower from 16 entries. For a set fixed at compile time a `switch` (or an `||` chain at 4 entries) takes 0.29-0.63x on hits (misses tie or lose from 64 entries) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ No issues
@@ -4414,7 +4415,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-05 | Applying ArrayPool to arrays of class elements | Per-element allocation remains, so it ranges from no effect to counterproductive |
 | R-06 | Hand-rolled sort implementations | The BCL's `Span.Sort` is about 9x faster |
 | R-07 | `SearchValues` for 2-3 candidate characters | The dedicated `IndexOfAny(char, char)` overload is faster |
-| R-08 | Adopting `FrozenDictionary` unconditionally | 5-11x construction cost, and lookups can lose depending on the key set |
+| R-08 | Adopting `FrozenDictionary` unconditionally | 5-11x construction cost; lookups are faster only for ints from 0 in sequence, enums and `(Type, Type?)` keys |
 | R-09 | Using `fixed` pointers where Span would do | The same speed or slower (pinning adds fixed cost) |
 | R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable |
 | R-11 | Holding a delegate bound directly to a static method | Going through a thunk can make it the slowest call form of all |
@@ -4444,7 +4445,7 @@ Forms that codegen (and AI-generated code) tends to emit because they look faste
 | Rewriting a single-Span loop with `GetReference` + `Unsafe.Add` | A plain for loop already has bounds checks removed; 1.07-1.13x slower | An indexed `for` | R-02 |
 | Manual ref walking (single / multiple Spans, arrays) | The indexed form already gets bounds-check elimination + auto-vectorization; the manual form is 1.46x slower over multiple Spans | An indexed `for` | [R-02](docs/rejected-patterns.md) |
 | Rewriting array traversal with `GetArrayDataReference` | 1.30x slower sequentially, no difference even with random access | An indexed `for` | [MEM-02](#-mem-02-struct-element-array--ref-access-data-oriented-layout) |
-| Converting read-only dictionaries to `FrozenDictionary` unconditionally | 5-11x construction cost with no lookup gain (string and int keys) | `Dictionary` or a name switch (COL-04) | R-08 |
+| Converting read-only dictionaries to `FrozenDictionary` unconditionally | 5-11x construction cost with no lookup gain (string keys, sparse int keys; Frozen is faster for ints from 0 in sequence, enums and `(Type, Type?)` keys) | `Dictionary` or a name switch (COL-04) | R-08 |
 | `readonly` on instance fields for performance | Identical codegen (apart from offsets) | Apply it only to express design intent | R-10 |
 | Replacing `Span.CopyTo` with `Unsafe.CopyBlockUnaligned` | Variable lengths reach the same Memmove (measurement noise) | `CopyTo` | R-14 |
 | Hand-written digit-padding loops (right-align shifting, reverse writing) | 2.5-4.8x slower than `TryFormat` + `Fill` | `TryFormat` + `Fill` | R-16 |

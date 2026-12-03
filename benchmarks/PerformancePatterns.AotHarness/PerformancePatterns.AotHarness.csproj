@@ -28,6 +28,7 @@
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumerableEscapeBenchmark.cs" Link="Lab\EnumerableEscapeBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumToStringBenchmark.cs" Link="Lab\EnumToStringBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EscapeGenerationBenchmark.cs" Link="Lab\EscapeGenerationBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\FrozenConditionBenchmark.cs" Link="Lab\FrozenConditionBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ReflectionInvokeBenchmark.cs" Link="Lab\ReflectionInvokeBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\RuntimeAsyncAdoptionBenchmark.cs" Link="Lab\RuntimeAsyncAdoptionBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StaticAbstractCallBenchmark.cs" Link="Lab\StaticAbstractCallBenchmark.cs" />

@@ -37,6 +37,8 @@ public static class Program
         EnumToStringBenchmark.Verify();
         AwaitCanceledBenchmark.Verify();
         AsyncWrapperBenchmark.Verify();
+        FrozenKeyTypeBenchmark.Verify();
+        FrozenCompositeKeyBenchmark.Verify();
 
         BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
     }

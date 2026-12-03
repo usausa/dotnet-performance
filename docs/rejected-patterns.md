@@ -168,9 +168,9 @@ The `_version` comparison in `List<T>.Enumerator` is not the thing to worry abou
 
 🎯 **Intent:** Replace every read-only dictionary with `FrozenDictionary` to speed up lookups.
 
-📉 **Measured — why it is rejected:** Construction costs 5–11x that of Dictionary (2.8–4.3x for int keys), and the lookup never wins back the difference. For string keys it is 1.07x at 16 entries, level at 256, and **1.19x slower at 1024** (non-overlapping CIs) — scale makes the lookup side worse, not better. Lookups also invert depending on the key set (1.15–1.31x slower for 64 enum names), and in small-scale name resolution it was never once the fastest. With int keys the lookup is 1.04–1.12x slower too, and `FrozenSet<string>` hits are no faster than `HashSet<string>` (0.94–1.06x).
+📉 **Measured — why it is rejected:** Construction costs 5–11x that of Dictionary (2.8–4.3x for int keys), and the lookup never wins back the difference. For string keys it is 1.07x at 16 entries, level at 256, and **1.19x slower at 1024** (non-overlapping CIs) — scale makes the lookup side worse, not better. Lookups also invert depending on the key set (1.15–1.31x slower for 64 enum names), and in small-scale name resolution it was never once the fastest. With sparse int keys the lookup is 1.04–1.12x slower too, and `FrozenSet<string>` hits are no faster than `HashSet<string>` (0.94–1.06x).
 
-✅ **Do this instead:** Adopt only when it is "built once at startup and read from then on" *and* you have confirmed a lookup win on real data (COL-02). For Type keys, the dedicated implementation (TYP-01) is about 3x faster.
+✅ **Do this instead:** Adopt only when it is "built once at startup and read from then on" *and* you have confirmed a lookup win on real data (COL-02). Ints from 0 in sequence and enum keys (0.32–0.36x) and `(Type, Type?)` keys (0.36–0.90x) are faster to look up as well, so adopt it there when the build cost amortizes. For Type keys, the dedicated implementation (TYP-01) is about 3x faster.
 
 ---
 

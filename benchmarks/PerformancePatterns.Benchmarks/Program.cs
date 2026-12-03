@@ -90,6 +90,8 @@ public static class Program
         StringSetBenchmark.Verify();
         StringSetOrChainBenchmark.Verify();
         FrozenIntKeyBenchmark.Verify();
+        FrozenKeyTypeBenchmark.Verify();
+        FrozenCompositeKeyBenchmark.Verify();
         EnumToStringBenchmark.Verify();
         AwaitCanceledBenchmark.Verify();
         AsyncWrapperBenchmark.Verify();
@@ -270,6 +272,8 @@ public static class Program
                 typeof(StringSetBenchmark),
                 typeof(StringSetOrChainBenchmark),
                 typeof(FrozenIntKeyBenchmark),
+                typeof(FrozenKeyTypeBenchmark),
+                typeof(FrozenCompositeKeyBenchmark),
                 typeof(EnumToStringBenchmark),
                 typeof(AwaitCanceledBenchmark),
                 typeof(AsyncWrapperBenchmark),

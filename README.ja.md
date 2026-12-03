@@ -2853,7 +2853,7 @@ for (var i = 0; i < span.Length; i++)
 
 **効果と適用条件(実測例):**
 
-- 検索は `Dictionary` より速くならない(string キーは下の表。int キーでも 16 / 256 / 1024 件で 1.04 / 1.10 / 1.12 倍と遅い)。**構築は 5〜11 倍遅く**(int キーは 2.8〜4.3 倍)割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定。`FrozenSet<string>` も当たりの検索は `HashSet<string>` と変わらない(0.94〜1.06 倍)
+- 検索は**キーが 0 から連続した int か列挙なら Frozen が速い**(4〜256 件で 0.32〜0.36 倍、Native AOT で 0.49〜0.58 倍。件数によらない)。飛び飛びの値の int(16 / 256 / 1024 件で 1.04 / 1.10 / 1.12 倍、8 件で 1.28〜1.32 倍)と string キー(下の表)では速くならない。組のキーは `(Type, Type?)` なら 4〜64 件で 0.36〜0.90 倍と速く、`(int, int)` は 4 件だけ 0.35〜0.74 倍(16 件以上は 0.89〜1.02 倍)。**構築は 5〜11 倍遅く**(int・列挙・組のキーは 1.9〜7.6 倍)割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定。`FrozenSet<string>` も当たりの検索は `HashSet<string>` と変わらない(0.94〜1.06 倍)
 - キー集合によっては検索も逆転する(実測例: enum 名 64 件で Dictionary より 1.15〜1.31 倍遅い)。採用前に実データで計測する
 
 **net11 での再検証(net11 / net10、x86-64-v4):** 構築は net11 でも安くならない。`Dictionary` に対する構築比は net10 の 9.4 / 7.6 / 5.4 倍に対して net11 は 10.7 / 8.3 / 5.5 倍(16 / 256 / 1024 件)で、確保は同じバイト数。net11 の事前サイズ確保(#128300)が効くのは、件数の分かる `KeyValuePair` の列をセレクタなしで渡す形だけ(4,096 件で 803 → 495 KB、0.88 倍)で、セレクタ付きの形は net10 から既に同じ確保量、件数の分からない列挙には効かない。採用条件は変わらない。→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2868,6 +2868,7 @@ for (var i = 0; i < span.Length; i++)
 
 **string キーではどのサイズでも検索側に測定可能な利得がなく、1024 件では Frozen の検索が実差で遅い。** 規模を上げてもトレードオフは改善せず、5〜10 倍の構築コストは償却されない。採用は「実データで検索勝ちを実測できた場合」に限る。既知キー集合の名前解決なら COL-04(サンプリングハッシュ表、Dictionary 比 0.60〜0.62 倍)の方が確実。不採用側の一般記録は R-08。→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
 - `Type` キーの辞書では専用実装(TYP-01 系の型スロット、またはオープンアドレスの型ハッシュマップ)が FrozenDictionary の約 3 倍速い
+- Native AOT では、4 件の `(Type, Type?)` のキーで Frozen が遅い(当たり 1.00 倍、外れ 1.71 倍)。16 件以上は AOT でも 0.77〜0.87 倍。AOT では `(Type, Type?)` のキーの `Dictionary` 自体も JIT の約 4 倍遅い(1,024 回で 18〜33 μs と 4.6〜7.4 μs)→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
 - `ReadOnlyDictionary` ラッパーはラップ分だけ確実に遅くなる(不変性の表明には `FrozenDictionary` か `IReadOnlyDictionary` 公開を使う)
 
 **AOT:** ✅ 問題なし
@@ -2915,7 +2916,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 - 〜8 件程度: `string.Equals` の if 連鎖が最速級(enum 名解決で `Enum.TryParse` 比 0.17 倍)。小規模では配列の線形探索も辞書より速い
 - 十数件〜: サンプリングハッシュ switch(BIT-01)が安定して速い。Equals 連鎖は「宣言順どおりのアクセス」では速いが、逆順・部分アクセスでは 3〜5 倍劣化する — 平均ではなくアクセス形状への安定性で選ぶ
-- FrozenDictionary はこの規模(〜32 件)では最速になりにくい(実測でどのカラム数でも最速にならなかった)
+- FrozenDictionary はこの規模(〜32 件)では最速になりにくい(実測でどのカラム数でも最速にならなかった。文字列のキーの話で、0 から連続した int・列挙のキーなら Frozen が `Dictionary` の 0.32〜0.36 倍 → COL-02)
 - `FrozenSet<string>` の `Contains` は外れが速くなる件数がある(`HashSet<string>` に対し 4 件 0.52 倍・64 件 0.66 倍、16 件 1.06 倍・256 件 1.22 倍)。当たりは 0.94〜1.06 倍で、構築込みでは 16 件以上で 2.9〜7.4 倍遅い。集合がコンパイル時に決まるなら `switch`(4 件なら `||` の列も同じ)が当たりで 0.29〜0.63 倍(外れは 64 件以上で並ぶか遅い)→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ 問題なし
@@ -4414,7 +4415,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-05 | class 要素配列への ArrayPool 適用 | 要素個別の確保が残り効果なし〜逆効果 |
 | R-06 | 自前ソート実装 | BCL の `Span.Sort` が約 9 倍速い |
 | R-07 | 候補 2〜3 文字での `SearchValues` | `IndexOfAny(char, char)` 専用オーバーロードが速い |
-| R-08 | `FrozenDictionary` の無条件採用 | 構築 5〜11 倍、キー集合次第で検索も逆転 |
+| R-08 | `FrozenDictionary` の無条件採用 | 構築 5〜11 倍、検索が速いのは 0 から連続した int・列挙・`(Type, Type?)` のキーだけ |
 | R-09 | Span で書ける処理の `fixed` ポインタ化 | 同速か遅い(固定コストが載る) |
 | R-10 | readonly フィールド化による JIT 最適化の期待 | インライン化される限り差は測定不能 |
 | R-11 | static メソッド直バインドデリゲートの保持 | thunk 経由で最も遅い呼び出し形態になりうる |
@@ -4444,7 +4445,7 @@ var instance = Invoker.Invoke(boxedValue);
 | 単一 Span ループの `GetReference` + `Unsafe.Add` 化 | 標準 for で境界チェック除去済み。1.07〜1.13 倍遅 | 索引形の `for` | R-02 |
 | 手動 ref 走査(単一 / 複数 Span・配列) | 索引形は境界チェック除去 + 自動ベクトル化済み。手動化は複数 Span で 1.46 倍遅 | 索引形の `for` | [R-02](docs/rejected-patterns.md) |
 | 配列走査の `GetArrayDataReference` 化 | 逐次で 1.30 倍遅、ランダムでも差なし | 索引形の `for` | [MEM-02](#-mem-02-struct-要素配列--ref-アクセスデータ指向レイアウト) |
-| 読み取り専用辞書の無条件 `FrozenDictionary` 化 | 構築 5〜11 倍、検索利得なし(string キー・int キー) | `Dictionary` か名前スイッチ(COL-04) | R-08 |
+| 読み取り専用辞書の無条件 `FrozenDictionary` 化 | 構築 5〜11 倍、検索利得なし(string キー・飛び飛びの int キー。0 から連続した int・列挙・`(Type, Type?)` のキーは Frozen が速い) | `Dictionary` か名前スイッチ(COL-04) | R-08 |
 | インスタンスフィールドへの性能目的 `readonly` | 生成コード同一(オフセット以外) | 設計意図としてのみ付与 | R-10 |
 | `Span.CopyTo` の `Unsafe.CopyBlockUnaligned` 置換 | 可変長は同じ Memmove へ到達(誤差) | `CopyTo` | R-14 |
 | 手書きの桁詰め整形ループ(右詰めシフト・逆順書き) | `TryFormat` + `Fill` の 2.5〜4.8 倍遅 | `TryFormat` + `Fill` | R-16 |
