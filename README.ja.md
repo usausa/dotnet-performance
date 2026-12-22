@@ -813,7 +813,7 @@ public static void Trace(params ReadOnlySpan<string> values)
 
 | 形状 | 判定 | 理由 |
 |---|:---:|---|
-| 全要素走査(同じ型を N 個読む) | ❌ [R-12](docs/rejected-patterns.md) | 索引形は境界チェック除去 + 自動ベクトル化が効く。ref 化は 1.21 倍遅い |
+| 全要素走査(同じ型を N 個読む) | ❌ [R-12](docs/rejected-patterns.md) | 索引形は境界チェックがループの外へ出ていて、ref 化は同速(1.00 倍)。カーソルで 1 個ずつ読むと 1.32 倍遅い |
 | **フィールド粒度の構造読み**(幅の違うフィールドを順に読む) | ✅ 本パターン | ループが数え上げにならず索引形の利点が働かない |
 
 **実装例:**
@@ -2051,7 +2051,7 @@ public T Resolve<T>()
 - 型初期化子は型ごとに一度だけ走るため、初期化コストは償却される
 - 連結は 1 回の `String.Concat` に畳める。区切り文字は「常に後置して最後に `Length -= n`」とすると先頭判定の分岐が消える
 
-**AOT:** ✅ 問題なし(ジェネリック static は AOT 互換。ただし内容の生成にリフレクションを使う場合はその API のトリミング対応が別途必要)
+**AOT:** ✅ 問題なし(ジェネリック static は AOT 互換。文字列の連結は発行時に計算されないので、初回に組み立てられる → [AOTS-11](docs/aot-compatibility.ja.md#aots-11-プロジェクト設定と-ci-検証)。内容の生成にリフレクションを使う場合はその API のトリミング対応が別途必要)
 
 **実装例:**
 
@@ -2240,6 +2240,7 @@ return (length << 16)
 **注意:**
 
 - 衝突は当然起こりうる(例: `AxxxBxxxC` と `AyyyByyyC` は同値)。ハッシュ一致後の完全一致比較を必ず併用し、実際のキー集合で衝突率を確認する
+- **2 の累乗のマスク(BIT-02)と組むと偏る。** 長さは 16、先頭の文字は 8、中央の文字は 4 ビット上にずらしているので、64 個のバケットを選ぶ下の 6 ビットに長さと先頭の文字は届かず、ほぼ末尾の文字だけで決まる。`Column0`〜`Column31` の 32 件は 64 個のうち 10 個しか使わず、当たり 1 回に平均 2.1 回比べる。乗算で混ぜて上のビットを使うと(BIT-02)20 個・1.4 回になる
 - シード・ランダム化がないため hash flooding(意図的な衝突キーの大量投入)に無防備。外部入力をキーとして受け付ける汎用ハッシュテーブルには使用せず、閉じた既知集合専用とする
 - 実装の `CalculateHash` は 3 文字の取得に手動 ref(`GetReference` + `Unsafe.Add`)を使う。**索引形は `value[length >> 1]` の境界チェックを 1 本除去できず**(Tier1 で RNGCHKFAIL 経路が残存、128 B vs 115 B・56 vs 49 命令)、時間差は分解能以下 — R-02 の例外(構成的に範囲保証されたサンプリングアクセス)としてこの形を維持している
 
@@ -2288,6 +2289,7 @@ var index = hash & mask;
 
 **注意:**
 
+- **マスクは下のビットしか使わない。** 下のビットが偏るハッシュ(BIT-01、連番、アドレスなど)は、乗算で混ぜて上のビットを取る: `(uint)hash * 0x9E3779B1u >> (32 - bits)`(バケット数は `1 << bits`)
 - 符号付き int の `/ 2` や `% 2` は JIT が単純シフトに落とせない(負数補正が入る)。非負が保証できるなら uint 化または符号なし右シフト `>>>`(C# 11)を使う
 - 境界チェック除去目的の無条件な uint キャスト小細工は最近のランタイムでは効果が消えていることが実測されている(範囲チェックの手書き変換も JIT が自動で融合する — R-18)
 
@@ -2431,18 +2433,18 @@ else
 | 実装 | 比率 |
 |---|---|
 | スカラーループ | 1.00(826ns) |
-| `Enumerable.Sum`(BCL、ベクトル化済み) | 0.31 |
+| `Enumerable.Sum`(BCL、ベクトル化済み。桁あふれを検査する) | 0.31 |
 | `Vector256` 直接 | 0.22 |
 | **`Vector<T>`(幅非依存)** | **0.14(7.0 倍)** |
 
-明示的 SIMD がスカラーループに大差で勝つこと自体は SIMD 対応 CPU なら共通で、この方針はハードウェアに依存しない。**どの形が最速かは CPU 幅に依存する:** `Vector<T>` はハードウェア幅に追従する(AVX-512 では int 16 レーン)一方、`Vector256` は 8 レーン固定のため、ここでは幅非依存形が勝つ。AVX2 までの CPU では両者とも 8 レーンで同等になりうる。**既定は幅非依存の `Vector<T>`** とし、幅の決め打ちはアルゴリズムが特定レーン構成を要求する場合に限る。
+明示的 SIMD がスカラーループに大差で勝つこと自体は SIMD 対応 CPU なら共通で、この方針はハードウェアに依存しない。**`Vector<T>` の既定の幅は 256 ビットまで**で、AVX-512 の CPU でも int 8 レーンのまま(512 ビットは `DOTNET_MaxVectorTBitWidth=512` を設定したときだけ)。上の表の `Vector<T>` と `Vector256` は同じ 8 レーンで、差はループの書き方から出ている(`Vector256` の側はフィールドの配列の長さを毎回読む)。**既定は幅非依存の `Vector<T>`** とし、幅の決め打ちはアルゴリズムが特定レーン構成を要求する場合に限る。
 
-**AOT:** ✅ 問題なし(AOT でもターゲット ISA の SIMD 命令が使われる。`IsHardwareAccelerated` ガード + スカラーフォールバックを用意する)
+**AOT:** ✅ 動く。ただし幅は実行する CPU でなく発行時の `IlcInstructionSet` で決まる。x64 の既定では `Vector<T>` が 128 ビット(int 4 レーン)、`Vector256.IsHardwareAccelerated` と `Avx2.IsSupported` は `false`。AVX2 を前提にできる配布先なら `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` を指定する(対応しない CPU では起動時に止まる)。`IsHardwareAccelerated` ガード + スカラーフォールバックは必ず用意する
 
 **実装例:**
 
 ```csharp
-// 幅非依存: Vector<int>.Count はハードウェアに追従する(AVX2 で 8 レーン、AVX-512 で 16 レーン)
+// 幅非依存: Vector<int>.Count は実行環境で決まる(JIT は AVX2 以上で 8、AOT の既定の発行では 4)
 var span = values.AsSpan();
 var acc = Vector<int>.Zero;
 var i = 0;
@@ -2462,7 +2464,7 @@ for (; i < span.Length; i++)
 
 **ユースケース:** チェックサム・集計、独自エンコード/デコード、数値変換の一括適用。
 
-**注意:** 端数処理・非対応 CPU フォールバックのテストを必ず用意する(Verify で全経路をスカラー実装と突き合わせる)。
+**注意:** 端数処理・非対応 CPU フォールバックのテストを必ず用意する(Verify で全経路をスカラー実装と突き合わせる)。**`Enumerable.Sum` は桁あふれで `OverflowException` を投げ、手書きの合計は黙って回り込む**ので、置き換える前に値の範囲を確かめる。
 
 ---
 
@@ -2475,7 +2477,7 @@ for (; i < span.Length; i++)
 - `uint` のエンディアン反転(純粋なレーン置換)でスカラーループ比 **0.46 倍**
 - シャッフルが使えない場合でも `Vector<T>` の算術形(シフトとマスクで置換を組み立てる)は 0.50 倍まで到達する。ただしコードは 1.75 倍(333 vs 190 B)
 
-**AOT:** ✅ 問題なし(`IsSupported` / `IsHardwareAccelerated` ガードとスカラーフォールバックを必ず用意する)
+**AOT:** ✅ 問題なし(`Vector128` は x64 の既定の発行でもハードウェア命令になる。`Vector256` 以上は `IlcInstructionSet` の指定が要る → VEC-01。`IsSupported` / `IsHardwareAccelerated` ガードとスカラーフォールバックを必ず用意する)
 
 **実装例:**
 
@@ -2923,7 +2925,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 **ユースケース:** Source Generator が生成する名前→インデックス解決(DB カラム、プロパティ名、enum 名)、プロトコルのヘッダディスパッチ。
 
-**設計指針:** 生成コードなら要素数が生成時に分かるため、件数に応じて Equals 連鎖(小)/ ハッシュ switch(中〜)を出し分けるのが理想。
+**設計指針:** 生成コードなら要素数が生成時に分かるため、件数に応じて Equals 連鎖(小)/ ハッシュ switch(中〜)を出し分けるのが理想。サンプリングハッシュの表は、使われるバケットの数と当たり 1 回の比較回数を実際のキーで数えてから使う(BIT-01 の注意)。
 
 **キー集合がコンパイル時に確定しているなら、まず素の `switch` を書く**(64 件までは本表のどの実装より速い)→ [TXT-10](#-txt-10-文字列判定の-switch-集約)。本パターンを使うのは **64 件超 / 集合が実行時にしか確定しない / コードサイズが制約になる**場合。
 
@@ -3758,7 +3760,7 @@ public ValueTask<Entry> GetAsync(string key, CancellationToken cancel)
 
 **効果:**
 
-- タイマーオブジェクトとそのコールバック登録が「ジョブ数ぶん」から「1 個」になる
+- 生きているタイマーが「ジョブ数ぶん」から「1 個」になる(待機ごとに作り、起こされたら外れる)
 - 次回発火時刻を計算して 1 回だけ待つため、アイドル時のタイマー割り込みも最小になる
 - ジョブ追加・削除は「待機の起こし直し」で表現できる(TaskCompletionSource を差し替えてから旧 TCS を完了させる)
 
@@ -3773,8 +3775,9 @@ private async Task RunLoopAsync(CancellationToken cancel)
 {
     while (!cancel.IsCancellationRequested)
     {
-        var delay = CalculateNextDelay();                  // 上限でクランプする
-        await Task.WhenAny(wakeup.Task, Task.Delay(delay, cancel)).ConfigureAwait(false);
+        var signal = Volatile.Read(ref wakeup).Task;       // ✅ 次回時刻の計算より先に取る
+        var delay = CalculateNextDelay();                  // 0〜上限に収める
+        await signal.WaitAsync(delay, cancel).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         FireDueJobs();
     }
 }
@@ -3791,6 +3794,8 @@ public void Notify()
 
 **設計上の要点:**
 
+- **待つ `Task` は次回時刻の計算より先に取る。** 後に読むと、計算の間の `Notify()` で差し替わった新しい TCS を待つことになり、追加したジョブに待機の上限まで気づかない
+- **`Task.WhenAny(…, Task.Delay(…))` でなく `WaitAsync` で待つ。** `WhenAny` の形では、起こされた後も `Task.Delay` のタイマーが期限まで残り、通知の数だけ溜まる。`SuppressThrowing` は時間切れとキャンセルで例外を投げずに次の周へ進める
 - **待機時間には上限を設ける**(例: 1 時間)。長時間待機はシステム時刻変更やドリフトの影響を受けやすい
 - 発火判定用の時刻取得は SYS-01(TickCount64 / GetTimestamp)に従い単調クロックを使う
 - 発火対象リストは毎周 `Clear()` して使い回す。継続は `ContinueWith(static (t, state) => ..., this, ...)` の static + state 形(DSP-04)にする
@@ -4338,8 +4343,8 @@ var instance = Invoker.Invoke(boxedValue);
 | 小さなヘルパーへの `AggressiveInlining` 付与 | 既定ポリシー(PGO)がループ持ちでもインライン化 | 呼び出し側 Tier1 コード一致(94 B) | [JIT-01](benchmarks/results/JIT-01-Inlining.md) |
 | `new T[0]` を `Array.Empty<T>()` へ置換 | 空配列を共有化し割り当てゼロに(コードサイズは `[]` が小) | BDN 割り当てゼロ実測 | [STK-07](benchmarks/results/STK-07-LazyAllocation.md) |
 | 単一 Span ループの `GetReference` + `Unsafe.Add` 化 | 標準 for で境界チェックを完全除去 | 手動化は 1.07〜1.13 倍遅 | [R-02](docs/rejected-patterns.md) |
-| **複数 Span** の単純ループの手動 ref 走査 | 索引形を自動ベクトル化(0.23 ns/要素) | 手動化はベクトル化を阻害し 1.25 倍遅 | [R-02](benchmarks/results/LAB-DualSpanWalk.md) |
-| 配列走査の `GetArrayDataReference` + `Unsafe.Add` 化 | 索引形で境界チェック除去 + 自動ベクトル化 | 逐次で 1.30 倍遅、ランダムでも差なし | [R-02](benchmarks/results/LAB-ArrayDataReference.md) |
+| **複数 Span** の単純ループの手動 ref 走査 | 索引形の境界チェックをループの外へ出し、添字をバイト位置の加算に畳む(0.23 ns/要素) | 手動化は `int` の添字の符号拡張が毎回残り 1.21 倍遅 | [R-02](benchmarks/results/LAB-DualSpanWalk.md) |
+| 配列走査の `GetArrayDataReference` + `Unsafe.Add` 化 | 索引形の境界チェックを除去 | 逐次で 1.05 倍遅、ランダムでも差なし | [R-02](benchmarks/results/LAB-ArrayDataReference.md) |
 | 速度目的の関数ポインタ `delegate*` 化 | デリゲートは PGO が推測脱仮想化 + インライン化 | 関数ポインタは calli で投機不可、6.04 倍遅 | [DSP-02](benchmarks/results/DSP-02-CallAbstraction.md) |
 | `typeof(X)` の static readonly キャッシュ | Tier1 で凍結 RuntimeType ポインタの即値へ定数化 | 生成コード完全一致(11 B) | [R-01](docs/rejected-patterns.md) |
 | ループ構文の書き分け(for / while) | 同一の命令列へ正規化 | 生成コード一致(28 B) | [R-04](docs/rejected-patterns.md) |
@@ -4396,7 +4401,7 @@ var instance = Invoker.Invoke(boxedValue);
 | Type キー辞書のキー型(TYP-07 補遺) | `RuntimeTypeHandle` キーが hit 0.72 倍、`TypeHandle.Value` の class comparer も同値 | **前提は変わらず差が広がる。** `Dictionary<Type>` は comparer へのインターフェース呼び出しが devirt されず JIT の 2 倍遅くなり、`RuntimeTypeHandle` キーは値型キー経路のまま hit 0.50 倍・miss 0.62 倍。class comparer は 0.94 / 1.03 倍(ディスパッチ形 1.11 倍)で無効 | **AOT を出荷するなら `RuntimeTypeHandle` キー(ALC の回収がなければ `IntPtr` キー)。** comparer 方式は選ばない |
 | エスケープ解析と PGO に頼る 0 B(STK-03・STK-06・net10 の表) | 単相の `IEnumerable<int>` は配列の 1.06 倍・0 B、メソッドの外へ出ない `new byte[16〜256]` は 0 B | **実測: インライン化と PGO の差で確保する。** 単相の `IEnumerable<int>` は 15.3 倍・32 B。`new byte[N]` は同じメソッドの中だけで使えば 0 B だが、属性のない小さいヘルパー(`Span` を受けて埋めて足す)に渡すと 40〜280 B(JIT はそのヘルパーをインライン化して 0 B)。逃げないボックスは 0 B | AOT で出すなら struct 列挙子(STK-03、AOT でも 0.99 倍・0 B)と `stackalloc`(STK-06、0 B)を手で書く。→ [測定結果](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 
-**逆に AOT で有利になる項目(実測):** TYP-04 / TYP-06 のような型初期化子ベースのキャッシュや静的テーブルは、確かに初回から最適化済みで動く。cold-start プローブでは AOT が**バッチ 1 の時点で定常値 1.20 ns** に到達しその後まったく動かないのに対し、JIT は到達までに約 1 万回の呼び出しを要し、途中で **1 呼び出しあたり 3,418 ns の Tier1 再コンパイルのスパイク**を通過する。AOT の定常値自体も **2.9 倍高速**(1.20 対 3.45 ns)。ただし AOT で型別成果物を事前計算すべき理由としてより強いのは代替手段の方で、呼び出し箇所でリフレクションによって再計算すると **AOT では約 125 ns/回、JIT では約 4.85 ns/回** — 約 26 倍悪く、しかも改善しない。→ [測定結果](benchmarks/results/LAB-AotAssumptions.md)。なお R-01(`typeof` 演算子自体のキャッシュ)の部分は AOT で**未検証**。
+**逆に AOT で有利になる項目(実測):** TYP-04 / TYP-06 のような型初期化子ベースのキャッシュや静的テーブルは、確かに初回から最適化済みで動く。cold-start プローブでは AOT が**バッチ 1 の時点で定常値 1.20 ns** に到達しその後まったく動かないのに対し、JIT は到達までに約 1 万回の呼び出しを要し、途中で **1 呼び出しあたり 3,418 ns の Tier1 再コンパイルのスパイク**を通過する。AOT の定常値自体も **2.9 倍高速**(1.20 対 3.45 ns)。ただし AOT で型別成果物を事前計算すべき理由としてより強いのは代替手段の方で、呼び出し箇所でリフレクションによって再計算すると **AOT では約 125 ns/回、JIT では約 4.85 ns/回** — 約 26 倍悪く、しかも改善しない。→ [測定結果](benchmarks/results/LAB-AotAssumptions.md)。値が実行ファイルに焼き込まれるのは**発行時に計算できる初期化子だけ**で、計算できないものが 1 つでもある型は実行時の初期化になり、静的な読み出しのたびに初期化済みの確認が入る([AOTS-11](docs/aot-compatibility.ja.md#aots-11-プロジェクト設定と-ci-検証))。なお R-01(`typeof` 演算子自体のキャッシュ)の部分は AOT で**未検証**。
 
 詳細な非互換パターンと対策は [aot-compatibility.md](docs/aot-compatibility.md) を参照。
 
@@ -4409,7 +4414,7 @@ var instance = Invoker.Invoke(boxedValue);
 | ID | 手法 | 不採用の理由(一言) |
 |---|---|---|
 | R-01 | `typeof(X)` の static readonly キャッシュ | JIT が typeof を定数化するため完全に同速 |
-| R-02 | 手動 ref 走査(GetReference / GetArrayDataReference) | どの形状でも速くならない(複数 Span 1.46 倍・配列 1.30 倍遅い) |
+| R-02 | 手動 ref 走査(GetReference / GetArrayDataReference) | どの形状でも速くならない(複数 Span 1.21 倍・配列 1.05 倍遅い) |
 | R-03 | `CollectionsMarshal.AsSpan` 後の手動 ref ウォーク | 差なし、コードサイズ増のみ |
 | R-04 | ループ構文の選択(for / while / do-while / foreach / 昇降順) | 差なし(例外: 配列をフィールド経由で回す for は 1.13 倍、`List<T>` の添字 for は 1.29 倍) |
 | R-05 | class 要素配列への ArrayPool 適用 | 要素個別の確保が残り効果なし〜逆効果 |
@@ -4419,7 +4424,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-09 | Span で書ける処理の `fixed` ポインタ化 | 同速か遅い(固定コストが載る) |
 | R-10 | readonly フィールド化による JIT 最適化の期待 | インライン化される限り差は測定不能 |
 | R-11 | static メソッド直バインドデリゲートの保持 | thunk 経由で最も遅い呼び出し形態になりうる |
-| R-12 | 反復目的の ref フィールドカーソル(C# 11) | Span + for に勝てず 1.21 倍 |
+| R-12 | 反復目的の ref フィールドカーソル(C# 11) | Span + for と同速(1.00 倍)で、カーソルで 1 個ずつ読むと 1.32 倍遅い |
 | R-13 | 性能目的の pinned(POH)バッファ化 | fixed は実測無料、POH 確保は 17.5 倍 + Gen2 |
 | R-14 | `Span.CopyTo` の `Unsafe.CopyBlockUnaligned` 置換 | 可変長で同速、定数長も微差のみ |
 | R-15 | 末尾要素の事前タッチによる境界チェック誘導 | net10 / net8(当時)とも全バリアント差なし |
@@ -4443,8 +4448,8 @@ var instance = Invoker.Invoke(boxedValue);
 |---|---|---|---|
 | `typeof(X)` の static readonly キャッシュ | Tier1 で生成コード完全一致。昇格前はキャッシュ側が不利 | `typeof(X)` を直書き | R-01 |
 | 単一 Span ループの `GetReference` + `Unsafe.Add` 化 | 標準 for で境界チェック除去済み。1.07〜1.13 倍遅 | 索引形の `for` | R-02 |
-| 手動 ref 走査(単一 / 複数 Span・配列) | 索引形は境界チェック除去 + 自動ベクトル化済み。手動化は複数 Span で 1.46 倍遅 | 索引形の `for` | [R-02](docs/rejected-patterns.md) |
-| 配列走査の `GetArrayDataReference` 化 | 逐次で 1.30 倍遅、ランダムでも差なし | 索引形の `for` | [MEM-02](#-mem-02-struct-要素配列--ref-アクセスデータ指向レイアウト) |
+| 手動 ref 走査(単一 / 複数 Span・配列) | 索引形は境界チェックがループの外へ出ている。手動化は複数 Span で 1.21 倍遅 | 索引形の `for` | [R-02](docs/rejected-patterns.md) |
+| 配列走査の `GetArrayDataReference` 化 | 逐次で 1.05 倍遅、ランダムでも差なし | 索引形の `for` | [MEM-02](#-mem-02-struct-要素配列--ref-アクセスデータ指向レイアウト) |
 | 読み取り専用辞書の無条件 `FrozenDictionary` 化 | 構築 5〜11 倍、検索利得なし(string キー・飛び飛びの int キー。0 から連続した int・列挙・`(Type, Type?)` のキーは Frozen が速い) | `Dictionary` か名前スイッチ(COL-04) | R-08 |
 | インスタンスフィールドへの性能目的 `readonly` | 生成コード同一(オフセット以外) | 設計意図としてのみ付与 | R-10 |
 | `Span.CopyTo` の `Unsafe.CopyBlockUnaligned` 置換 | 可変長は同じ Memmove へ到達(誤差) | `CopyTo` | R-14 |
@@ -4568,7 +4573,7 @@ var instance = Invoker.Invoke(boxedValue);
 | `Unsafe.BitCast<TFrom, TTo>`(.NET 8+) | 同サイズ値型のビット再解釈(**サイズ不一致を拒否する `As` の安全版。生成コードは同一**) | TYP-05 / JIT-03 / SEQ-02 / TYP-02 |
 | `Unsafe.Unbox<T>(object)` | 既存ボックスの中身への ref 取得(再ボックスなしの更新) | STK-05 |
 | `MemoryMarshal.GetReference(span)` | Span 先頭への ref 取得 | STK-10 / VEC-02(SIMD ロード)/ R-02(手動走査は不採用) |
-| `MemoryMarshal.GetArrayDataReference(array)` | 配列先頭への ref 取得 | R-02(不採用。正の用途は本書にない) |
+| `MemoryMarshal.GetArrayDataReference(array)` | 配列先頭への ref 取得 | TXT-01(静的な表を `fixed` なしで読む)/ R-02(手動走査は不採用) |
 | `MemoryMarshal.Cast<TFrom, TTo>(span)` | Span の要素型再解釈(ゼロコスト。**要素サイズが違うと長さが変わり端数は切り捨て。アラインメント検査なし**) | TYP-02 / BIT-04 / [罠](benchmarks/results/LAB-SpanReinterpret.md) |
 | `MemoryMarshal.AsBytes(span)` | Span の byte ビュー化 | TYP-02 |
 | `MemoryMarshal.TryGetArray(memory)` | Memory から配列セグメントを無コピーで取り出す | BUF-08 |
@@ -4610,7 +4615,7 @@ dotnet-performance/
 ```
 
 - 実装・テスト・ベンチマークはパターン ID(例: SEQ-01)で本書と対応付ける
-- ベンチマークは [docs/benchmark-methodology.md](docs/benchmark-methodology.md) の規約(実行前 Verify・インターン回避・既定 net10 単独)に従う
+- ベンチマークは [docs/benchmark-methodology.md](docs/benchmark-methodology.md) の規約(実行前 Verify・インターン回避・既定 net11 単独)に従う
 - AOT 対応の詳細 ID(AOTP-xx / AOTS-xx)は [docs/aot-compatibility.md](docs/aot-compatibility.md) を参照
 
 ## 🌱 拡充候補パターン(今後追加予定)

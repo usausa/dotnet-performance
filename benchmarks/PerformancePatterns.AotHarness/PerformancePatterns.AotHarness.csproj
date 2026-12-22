@@ -25,20 +25,32 @@
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\AsyncWrapperBenchmark.cs" Link="Lab\AsyncWrapperBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\AwaitCanceledBenchmark.cs" Link="Lab\AwaitCanceledBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\BoxingCacheBenchmark.cs" Link="Lab\BoxingCacheBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ColdStackallocBenchmark.cs" Link="Lab\ColdStackallocBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EmptyEnumeratorBenchmark.cs" Link="Lab\EmptyEnumeratorBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumerableEscapeBenchmark.cs" Link="Lab\EnumerableEscapeBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EnumToStringBenchmark.cs" Link="Lab\EnumToStringBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\EscapeGenerationBenchmark.cs" Link="Lab\EscapeGenerationBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\FrozenConditionBenchmark.cs" Link="Lab\FrozenConditionBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\PooledLeaseBenchmark.cs" Link="Lab\PooledLeaseBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\PseudoSequence.cs" Link="Lab\PseudoSequence.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ReflectionInvokeBenchmark.cs" Link="Lab\ReflectionInvokeBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\RuntimeAsyncAdoptionBenchmark.cs" Link="Lab\RuntimeAsyncAdoptionBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ShapeVisitorBenchmark.cs" Link="Lab\ShapeVisitorBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StaticAbstractCallBenchmark.cs" Link="Lab\StaticAbstractCallBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StaticInitializerBenchmark.cs" Link="Lab\StaticInitializerBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StrategyFieldBenchmark.cs" Link="Lab\StrategyFieldBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StructChainBenchmark.cs" Link="Lab\StructChainBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\StructQueryBenchmark.cs" Link="Lab\StructQueryBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\ThrowInliningBenchmark.cs" Link="Lab\ThrowInliningBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeDispatchBenchmark.cs" Link="Lab\TypeDispatchBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeHashSourceBenchmark.cs" Link="Lab\TypeHashSourceBenchmark.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeInitGranularityBenchmark.cs" Link="Lab\TypeInitGranularityBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyBenchmark.cs" Link="Lab\TypeKeyBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyDispatchBenchmark.cs" Link="Lab\TypeKeyDispatchBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeKeyDispatchSweepBenchmark.cs" Link="Lab\TypeKeyDispatchSweepBenchmark.cs" />
     <Compile Include="..\PerformancePatterns.Benchmarks\Lab\TypeofBranchBenchmark.cs" Link="Lab\TypeofBranchBenchmark.cs" />
+    <Compile Include="..\..\src\PerformancePatterns\Txt\DoubleFormatter.cs" Link="Txt\DoubleFormatter.cs" />
+    <Compile Include="..\PerformancePatterns.Benchmarks\Txt\DoubleFormatterBenchmark.cs" Link="Txt\DoubleFormatterBenchmark.cs" />
   </ItemGroup>
 
   <ItemGroup>

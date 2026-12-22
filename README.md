@@ -813,7 +813,7 @@ public static void Trace(params ReadOnlySpan<string> values)
 
 | Shape | Verdict | Why |
 |---|:---:|---|
-| Whole-element iteration (read N values of one type) | ❌ [R-12](docs/rejected-patterns.md) | Indexed form gets bounds-check elimination and auto-vectorization. The ref form is 1.21x slower |
+| Whole-element iteration (read N values of one type) | ❌ [R-12](docs/rejected-patterns.md) | The indexed form already has its bounds check hoisted out of the loop, and the ref form ties it (1.00x). Reading one element at a time through a cursor is 1.32x slower |
 | **Field-granular structured reads** (each step reads a different width) | ✅ This pattern | The loop is not a counted loop, so the indexed form has no advantage to give |
 
 **Example:**
@@ -2051,7 +2051,7 @@ public T Resolve<T>()
 - The type initializer runs once per type, so the initialization cost is amortized
 - The concatenation folds into a single `String.Concat`. Always appending the separator and doing `Length -= n` at the end removes the first-element branch
 
-**AOT:** ✅ No issues (generic statics are AOT-compatible; if the content is built with reflection, that API needs its own trimming handling)
+**AOT:** ✅ No issues (generic statics are AOT-compatible. String concatenation is not computed at publish time, so the artifact is built on first use → [AOTS-11](docs/aot-compatibility.md#aots-11-project-settings-and-ci-verification). If the content is built with reflection, that API needs its own trimming handling)
 
 **Example:**
 
@@ -2240,6 +2240,7 @@ return (length << 16)
 **Caveats:**
 
 - Collisions obviously happen (e.g. `AxxxBxxxC` and `AyyyByyyC` hash the same). Always pair a hash match with a full equality comparison, and check the collision rate against the real key set
+- **It clusters when paired with a power-of-two mask (BIT-02).** The length is shifted up by 16 bits, the first character by 8 and the middle one by 4, so neither the length nor the first character reaches the low 6 bits that select one of 64 buckets; the last character decides almost alone. The 32 names `Column0`-`Column31` use only 10 of 64 buckets and compare 2.1 times per hit on average. Mixing with a multiplication and taking the high bits (BIT-02) gives 20 buckets and 1.4 compares
 - With no seed or randomization it is defenseless against hash flooding (deliberately injecting colliding keys). Do not use it for general-purpose hash tables that accept external input as keys — reserve it for closed, known sets
 - The implementation’s `CalculateHash` reads its three characters through a manual ref (`GetReference` + `Unsafe.Add`). **The indexed form cannot eliminate one bounds check on `value[length >> 1]`** (the Tier1 code keeps an RNGCHKFAIL path: 128 B vs 115 B, 56 vs 49 instructions) while the time difference is below measurement resolution — kept as the R-02 exception (sampling access whose range is guaranteed by construction)
 
@@ -2288,6 +2289,7 @@ var index = hash & mask;
 
 **Caveats:**
 
+- **A mask uses only the low bits.** For hashes whose low bits cluster (BIT-01, sequential numbers, addresses), mix with a multiplication and take the high bits: `(uint)hash * 0x9E3779B1u >> (32 - bits)` (bucket count `1 << bits`)
 - The JIT cannot lower `/ 2` or `% 2` on a signed int to a plain shift (negative-value correction gets inserted). Where non-negativity is guaranteed, switch to uint or the unsigned right shift `>>>` (C# 11)
 - Unconditional uint-cast tricks aimed at eliminating bounds checks have been measured to no longer help on recent runtimes (hand-rewriting range checks is also auto-fused by the JIT — R-18)
 
@@ -2431,18 +2433,18 @@ else
 | Implementation | Ratio |
 |---|---|
 | Scalar loop | 1.00 (826ns) |
-| `Enumerable.Sum` (BCL, already vectorized) | 0.31 |
+| `Enumerable.Sum` (BCL, already vectorized; checks for overflow) | 0.31 |
 | `Vector256` directly | 0.22 |
 | **`Vector<T>` (width-agnostic)** | **0.14 (7.0x)** |
 
-Explicit SIMD beats the scalar loop by a wide margin on any SIMD-capable CPU — that policy does not depend on hardware. **Which form wins does:** `Vector<T>` follows the hardware width (16 int lanes on AVX-512) while `Vector256` is pinned at 8 lanes, so the width-agnostic form wins here; on AVX2-only CPUs both run 8 wide and can come out even. **Default to width-agnostic `Vector<T>`** and hardcode a width only when the algorithm needs specific lane semantics.
+Explicit SIMD beats the scalar loop by a wide margin on any SIMD-capable CPU — that policy does not depend on hardware. **`Vector<T>` is at most 256 bits wide by default**, so it stays at 8 int lanes on AVX-512 CPUs too (512 bits only with `DOTNET_MaxVectorTBitWidth=512`). `Vector<T>` and `Vector256` in the table above therefore run the same 8 lanes, and the gap comes from how the loops are written (the `Vector256` side re-reads the length of a field array on every pass). **Default to width-agnostic `Vector<T>`** and hardcode a width only when the algorithm needs specific lane semantics.
 
-**AOT:** ✅ No issues (AOT also emits SIMD instructions for the target ISA. Provide an `IsHardwareAccelerated` guard plus a scalar fallback)
+**AOT:** ✅ Works, but the width is fixed at publish time by `IlcInstructionSet`, not by the CPU it runs on. By default on x64 `Vector<T>` is 128 bits (4 int lanes) and `Vector256.IsHardwareAccelerated` and `Avx2.IsSupported` are `false`. When every target machine has AVX2, set `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` (the app stops at startup on a CPU without it). Always provide an `IsHardwareAccelerated` guard plus a scalar fallback
 
 **Example:**
 
 ```csharp
-// Width-agnostic: Vector<int>.Count follows the hardware (8 lanes on AVX2, 16 on AVX-512)
+// Width-agnostic: Vector<int>.Count depends on the environment (JIT: 8 from AVX2 up; default AOT publish: 4)
 var span = values.AsSpan();
 var acc = Vector<int>.Zero;
 var i = 0;
@@ -2462,7 +2464,7 @@ for (; i < span.Length; i++)
 
 **Use cases:** Checksums and aggregation, custom encode/decode, bulk numeric conversion.
 
-**Caveats:** Always have tests for the remainder path and the unsupported-CPU fallback (cross-check every path against the scalar implementation in Verify).
+**Caveats:** Always have tests for the remainder path and the unsupported-CPU fallback (cross-check every path against the scalar implementation in Verify). **`Enumerable.Sum` throws `OverflowException` on overflow while a hand-written sum wraps silently**, so check the value range before replacing it.
 
 ---
 
@@ -2475,7 +2477,7 @@ for (; i < span.Length; i++)
 - **0.46x** against a scalar loop for `uint` endianness reversal (a pure lane permutation)
 - Even without a shuffle, the `Vector<T>` arithmetic form (building the permutation from shifts and masks) reaches 0.50x — but its code is 1.75x larger (333 vs 190 B)
 
-**AOT:** ✅ No issues (always provide the `IsSupported` / `IsHardwareAccelerated` guard and a scalar fallback)
+**AOT:** ✅ No issues (`Vector128` compiles to hardware instructions in a default x64 publish too; `Vector256` and wider need `IlcInstructionSet` → VEC-01. Always provide the `IsSupported` / `IsHardwareAccelerated` guard and a scalar fallback)
 
 **Example:**
 
@@ -2923,7 +2925,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 **Use cases:** Name-to-index resolution emitted by a Source Generator (DB columns, property names, enum names), protocol header dispatch.
 
-**Design guidance:** In generated code the element count is known at generation time, so ideally emit an Equals chain (small) or a hash switch (medium and up) depending on the count.
+**Design guidance:** In generated code the element count is known at generation time, so ideally emit an Equals chain (small) or a hash switch (medium and up) depending on the count. Before using a sampled-hash table, count the buckets in use and the compares per hit with the real keys (the BIT-01 caveat).
 
 **If the key set is fixed at compile time, write a plain `switch` first** - up to 64 entries it beats every implementation in this table → [TXT-10](#-txt-10-aggregating-string-matching-into-a-switch). Use this pattern when there are **more than 64 entries, the set is only known at runtime, or code size is the constraint**.
 
@@ -3758,7 +3760,7 @@ Task keeps allocating 72 B on every synchronous completion; ValueTask allocates 
 
 **Effect:**
 
-- Timer objects and their callback registrations drop from one per job to exactly one
+- Live timers drop from one per job to exactly one (created per wait, removed when the wait is woken)
 - Computing the next due time and waiting once minimizes timer interrupts while idle
 - Adding and removing jobs becomes "re-wake the wait" (swap in a new TaskCompletionSource, then complete the old one)
 
@@ -3773,8 +3775,9 @@ private async Task RunLoopAsync(CancellationToken cancel)
 {
     while (!cancel.IsCancellationRequested)
     {
-        var delay = CalculateNextDelay();                  // Clamp to an upper bound
-        await Task.WhenAny(wakeup.Task, Task.Delay(delay, cancel)).ConfigureAwait(false);
+        var signal = Volatile.Read(ref wakeup).Task;       // ✅ Taken before the next due time is computed
+        var delay = CalculateNextDelay();                  // Clamp to 0..upper bound
+        await signal.WaitAsync(delay, cancel).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         FireDueJobs();
     }
 }
@@ -3791,6 +3794,8 @@ public void Notify()
 
 **Key design points:**
 
+- **Take the `Task` to wait on before computing the next due time.** Read afterwards, it can already be the new TCS swapped in by a `Notify()` during the computation, and the added job goes unnoticed until the wait hits its cap
+- **Wait with `WaitAsync`, not `Task.WhenAny(…, Task.Delay(…))`.** In the `WhenAny` form the `Task.Delay` timer stays alive until its due time after a wake-up, so timers pile up with every notification. `SuppressThrowing` moves on to the next pass without throwing on timeout or cancellation
 - **Cap the wait duration** (say, one hour). Long waits are vulnerable to system clock changes and drift
 - Read the time for due checks from a monotonic clock, per SYS-01 (TickCount64 / GetTimestamp)
 - Reuse the due-job list by calling `Clear()` each pass. Write continuations in the static + state form `ContinueWith(static (t, state) => ..., this, ...)` (DSP-04)
@@ -4338,8 +4343,8 @@ A list of hand-written optimizations that were once effective (or were held to b
 | Putting `AggressiveInlining` on small helpers | The default policy (PGO) inlines them even with a loop inside | Identical Tier1 code at the call site (94 B) | [JIT-01](benchmarks/results/JIT-01-Inlining.md) |
 | Replacing `new T[0]` with `Array.Empty<T>()` | Empty arrays are shared, so allocation is zero (`[]` has the smaller code size) | BDN measured zero allocation | [STK-07](benchmarks/results/STK-07-LazyAllocation.md) |
 | Rewriting a single-Span loop with `GetReference` + `Unsafe.Add` | A plain for loop eliminates bounds checks entirely | The manual form is 1.07-1.13x slower | [R-02](docs/rejected-patterns.md) |
-| Manual ref walking in a simple loop over **multiple Spans** | The indexed form auto-vectorizes (0.23 ns/item) | The manual form blocks vectorization and is 1.25x slower | [R-02](benchmarks/results/LAB-DualSpanWalk.md) |
-| Rewriting array traversal with `GetArrayDataReference` + `Unsafe.Add` | The indexed form gets bounds checks removed and auto-vectorized | 1.30x slower sequentially, no difference even with random access | [R-02](benchmarks/results/LAB-ArrayDataReference.md) |
+| Manual ref walking in a simple loop over **multiple Spans** | The indexed form hoists the bounds check out of the loop and folds the index into a byte offset (0.23 ns/item) | The manual form keeps sign-extending its `int` index every pass and is 1.21x slower | [R-02](benchmarks/results/LAB-DualSpanWalk.md) |
+| Rewriting array traversal with `GetArrayDataReference` + `Unsafe.Add` | The indexed form gets its bounds checks removed | 1.05x slower sequentially, no difference even with random access | [R-02](benchmarks/results/LAB-ArrayDataReference.md) |
 | Switching to `delegate*` function pointers for speed | PGO speculatively devirtualizes and inlines delegates | Function pointers go through calli, defeating speculation: 6.04x slower | [DSP-02](benchmarks/results/DSP-02-CallAbstraction.md) |
 | static readonly caching of `typeof(X)` | Tier1 constant-folds it into an immediate frozen RuntimeType pointer | Byte-identical codegen (11 B) | [R-01](docs/rejected-patterns.md) |
 | Choosing between loop constructs (for / while) | Normalized to the same instruction sequence | Identical codegen (28 B) | [R-04](docs/rejected-patterns.md) |
@@ -4396,7 +4401,7 @@ Every measurement in this document was taken under **JIT (net10, Dynamic PGO ena
 | Key type for a Type-keyed dictionary (TYP-07 supplement) | `RuntimeTypeHandle` key 0.72x on hit; a class comparer over `TypeHandle.Value` ties it | **The premise holds and the gap widens.** `Dictionary<Type>` runs 2x slower than under the JIT because the interface calls into the comparer are not devirtualized, while the `RuntimeTypeHandle` key stays on the value-type-key path at 0.50x hit / 0.62x miss. The class comparer does nothing (0.94x / 1.03x, 1.11x in the dispatch shape) | **Key by `RuntimeTypeHandle` when shipping AOT (or by `IntPtr` without collectible ALCs).** Do not take the comparer route |
 | 0 B that relies on escape analysis and PGO (STK-03, STK-06, the net10 table) | A monomorphic `IEnumerable<int>` is 1.06x of the array with 0 B; `new byte[16-256]` that stays in the method is 0 B | **Measured: inlining and PGO make them allocate.** A monomorphic `IEnumerable<int>` is 15.3x with 32 B. `new byte[N]` is 0 B when used only inside the method, but passing it to a small helper with no attribute (takes a `Span`, fills and sums it) allocates 40-280 B (the JIT inlines that helper and gets 0 B). A non-escaping box is 0 B | When shipping AOT, write the struct enumerator (STK-03, 0.99x and 0 B under AOT too) and `stackalloc` (STK-06, 0 B) by hand. → [Results](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
 
-**What AOT makes better instead (measured):** Type-initializer-based caches and static tables such as TYP-04 / TYP-06 do run fully optimized from the very first call - a cold-start probe reaches its steady state of **1.20 ns from batch 1** under AOT, while the JIT needs about 10,000 calls to get there and passes through a **3,418 ns/call tier1 recompilation spike** on the way. AOT's steady state is also **2.9x faster** (1.20 vs 3.45 ns). The stronger reason to pre-compute per-type artifacts under AOT is the alternative: recomputing one through reflection at the call site costs **~125 ns/call under AOT vs ~4.85 ns under JIT**, roughly 26x worse and never improving. → [Results](benchmarks/results/LAB-AotAssumptions.md). The R-01 half of this claim (caching the `typeof` operator itself) has **not** been verified under AOT.
+**What AOT makes better instead (measured):** Type-initializer-based caches and static tables such as TYP-04 / TYP-06 do run fully optimized from the very first call - a cold-start probe reaches its steady state of **1.20 ns from batch 1** under AOT, while the JIT needs about 10,000 calls to get there and passes through a **3,418 ns/call tier1 recompilation spike** on the way. AOT's steady state is also **2.9x faster** (1.20 vs 3.45 ns). The stronger reason to pre-compute per-type artifacts under AOT is the alternative: recomputing one through reflection at the call site costs **~125 ns/call under AOT vs ~4.85 ns under JIT**, roughly 26x worse and never improving. → [Results](benchmarks/results/LAB-AotAssumptions.md). A value is baked into the executable **only when its initializer can be computed at publish time**; a type with even one initializer that cannot is initialized at run time, and every static read then carries an initialized-yet check ([AOTS-11](docs/aot-compatibility.md#aots-11-project-settings-and-ci-verification)). The R-01 half of this claim (caching the `typeof` operator itself) has **not** been verified under AOT.
 
 See [aot-compatibility.md](docs/aot-compatibility.md) for the detailed incompatible patterns and their workarounds.
 
@@ -4409,7 +4414,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | ID | Technique | Reason for rejection (one line) |
 |---|---|---|
 | R-01 | static readonly caching of `typeof(X)` | The JIT constant-folds typeof, so it is exactly the same speed |
-| R-02 | Manual ref walking (GetReference / GetArrayDataReference) | Not faster in any shape (1.46x for multi-Span, 1.30x for arrays) |
+| R-02 | Manual ref walking (GetReference / GetArrayDataReference) | Not faster in any shape (1.21x for multi-Span, 1.05x for arrays) |
 | R-03 | Manual ref walking after `CollectionsMarshal.AsSpan` | No difference, only more code |
 | R-04 | Choice of loop construct (for / while / do-while / foreach / ascending or descending) | No difference (exceptions: a for that walks an array through a field is 1.13x, an indexed for over `List<T>` is 1.29x) |
 | R-05 | Applying ArrayPool to arrays of class elements | Per-element allocation remains, so it ranges from no effect to counterproductive |
@@ -4419,7 +4424,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-09 | Using `fixed` pointers where Span would do | The same speed or slower (pinning adds fixed cost) |
 | R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable |
 | R-11 | Holding a delegate bound directly to a static method | Going through a thunk can make it the slowest call form of all |
-| R-12 | ref field cursors for iteration (C# 11) | Cannot beat Span + for; 1.21x |
+| R-12 | ref field cursors for iteration (C# 11) | Ties Span + for (1.00x), and reading one element at a time through a cursor is 1.32x slower |
 | R-13 | Pinned (POH) buffers for performance | fixed measures as free, while POH allocation costs 17.5x plus Gen2 |
 | R-14 | Replacing `Span.CopyTo` with `Unsafe.CopyBlockUnaligned` | Same speed for variable lengths, and only a marginal difference for constant lengths |
 | R-15 | Touching the last element first to coax bounds-check elimination | No difference across any variant on either net10 or net8 (at the time) |
@@ -4443,8 +4448,8 @@ Forms that codegen (and AI-generated code) tends to emit because they look faste
 |---|---|---|---|
 | static readonly caching of `typeof(X)` | Byte-identical codegen at Tier1; before promotion the cache is the slower side | Write `typeof(X)` literally | R-01 |
 | Rewriting a single-Span loop with `GetReference` + `Unsafe.Add` | A plain for loop already has bounds checks removed; 1.07-1.13x slower | An indexed `for` | R-02 |
-| Manual ref walking (single / multiple Spans, arrays) | The indexed form already gets bounds-check elimination + auto-vectorization; the manual form is 1.46x slower over multiple Spans | An indexed `for` | [R-02](docs/rejected-patterns.md) |
-| Rewriting array traversal with `GetArrayDataReference` | 1.30x slower sequentially, no difference even with random access | An indexed `for` | [MEM-02](#-mem-02-struct-element-array--ref-access-data-oriented-layout) |
+| Manual ref walking (single / multiple Spans, arrays) | The indexed form already has its bounds check hoisted out of the loop; the manual form is 1.21x slower over multiple Spans | An indexed `for` | [R-02](docs/rejected-patterns.md) |
+| Rewriting array traversal with `GetArrayDataReference` | 1.05x slower sequentially, no difference even with random access | An indexed `for` | [MEM-02](#-mem-02-struct-element-array--ref-access-data-oriented-layout) |
 | Converting read-only dictionaries to `FrozenDictionary` unconditionally | 5-11x construction cost with no lookup gain (string keys, sparse int keys; Frozen is faster for ints from 0 in sequence, enums and `(Type, Type?)` keys) | `Dictionary` or a name switch (COL-04) | R-08 |
 | `readonly` on instance fields for performance | Identical codegen (apart from offsets) | Apply it only to express design intent | R-10 |
 | Replacing `Span.CopyTo` with `Unsafe.CopyBlockUnaligned` | Variable lengths reach the same Memmove (measurement noise) | `CopyTo` | R-14 |
@@ -4568,7 +4573,7 @@ The low-level APIs are spread across many patterns, so this table cross-referenc
 | `Unsafe.BitCast<TFrom, TTo>` (.NET 8+) | Bit reinterpretation of same-size value types (**the form of As that rejects a size mismatch. Identical generated code**) | TYP-05 / JIT-03 / SEQ-02 / TYP-02 |
 | `Unsafe.Unbox<T>(object)` | Getting a ref into an existing box (update without reboxing) | STK-05 |
 | `MemoryMarshal.GetReference(span)` | Getting a ref to the start of a Span | STK-10 / VEC-02 (SIMD loads) / R-02 (manual walking rejected) |
-| `MemoryMarshal.GetArrayDataReference(array)` | Getting a ref to the start of an array | R-02 (rejected; this book has no positive use) |
+| `MemoryMarshal.GetArrayDataReference(array)` | Getting a ref to the start of an array | TXT-01 (reading a static table without `fixed`) / R-02 (manual walking is rejected) |
 | `MemoryMarshal.Cast<TFrom, TTo>(span)` | Reinterpreting a Span's element type (zero cost; **the length changes when element sizes differ and the remainder is truncated. No alignment check**) | TYP-02 / BIT-04 / [traps](benchmarks/results/LAB-SpanReinterpret.md) |
 | `MemoryMarshal.AsBytes(span)` | Viewing a Span as bytes | TYP-02 |
 | `MemoryMarshal.TryGetArray(memory)` | Getting an array segment out of a Memory without copying | BUF-08 |
@@ -4610,7 +4615,7 @@ dotnet-performance/
 ```
 
 - Implementations, tests, and benchmarks map back to this document by pattern ID (for example SEQ-01)
-- Benchmarks follow the conventions in [docs/benchmark-methodology.md](docs/benchmark-methodology.md) (verify before running, avoid interning, net10 alone by default)
+- Benchmarks follow the conventions in [docs/benchmark-methodology.md](docs/benchmark-methodology.md) (verify before running, avoid interning, net11 alone by default)
 - For the detailed AOT IDs (AOTP-xx / AOTS-xx), see [docs/aot-compatibility.md](docs/aot-compatibility.md)
 
 ## 🌱 Candidate patterns for future additions

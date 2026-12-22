@@ -3,6 +3,7 @@ namespace PerformancePatterns.Benchmarks;
 using BenchmarkDotNet.Running;
 
 using PerformancePatterns.Benchmarks.Lab;
+using PerformancePatterns.Benchmarks.Txt;
 
 public static class Program
 {
@@ -39,6 +40,19 @@ public static class Program
         AsyncWrapperBenchmark.Verify();
         FrozenKeyTypeBenchmark.Verify();
         FrozenCompositeKeyBenchmark.Verify();
+        DoubleFormatterBenchmark.Verify();
+        DoubleTwoDecimalsBenchmark.Verify();
+        StaticInitializerBenchmark.Verify();
+        ThreadStaticHolderBenchmark.Verify();
+        PooledLeaseBenchmark.Verify();
+        TypeInitGranularityBenchmark.Verify();
+        ShapeVisitorBenchmark.Verify();
+        StructQueryBenchmark.Verify();
+        StructChainBenchmark.Verify();
+        StrategyFieldBenchmark.Verify();
+        ColdStackallocBenchmark.Verify();
+        EmptyEnumeratorBenchmark.Verify();
+        InstructionSetBenchmark.Verify();
 
         BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(args);
     }

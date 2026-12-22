@@ -43,7 +43,7 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 ## Earlier record
 
 - Verdict: NO speed benefit on net10 - use only where a ref (not a Span) is structurally required
-- Sequential walk: ref form 248.2 ns vs plain for 236.2 ns (1.05x slower - the indexed form auto-vectorizes, same finding as MEM-01/R-02)
+- Sequential walk: ref form 248.2 ns vs plain for 236.2 ns (1.05x slower - the ref form sign-extends its `int` index every iteration, same finding as LAB-DualSpanWalk; neither form is vectorized)
 - Random access with mask-guaranteed indices: 245.2 vs 246.3 ns (CIs overlap - the bounds check the ref form removes is free here)
 - Code size is smaller (55 vs 67-72 B) but that is the only measured advantage
 

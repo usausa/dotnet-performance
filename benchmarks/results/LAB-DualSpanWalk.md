@@ -2,7 +2,8 @@
 
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
-- Verdict: unchanged - the indexed dual-span loop still auto-vectorizes (239 ns) and the manual ref walk stays 1.21x slower on net11 (1.23x on net10)
+- Verdict: unchanged - the indexed dual-span loop stays the fastest (239 ns) and the manual ref walk stays 1.21x slower on net11 (1.23x on net10)
+- **Correction to the earlier wording: neither loop is auto-vectorized.** The disassembly has no vector registers in either form. The indexed loop has its bounds check hoisted out and its index folded into a byte offset (`add r9,4` / `dec eax`), while `Unsafe.Add(ref, i)` keeps a `movsxd` of the `int` index in every iteration
 
 ### DualSpanWalkBenchmark
 
@@ -39,10 +40,10 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 
 ## Earlier record
 
-- Verdict: REVERSED on net10 for vectorizable bodies - manual ref walk is 1.25x SLOWER
-- Indexed 239.8 ns == PreSliced 239.3 ns (0.23 ns/elem: the JIT auto-vectorizes the indexed dual-span loop)
-- RefWalk 299.1 ns (1.25x): Unsafe.Add form defeats auto-vectorization despite smallest code (88 B)
-- Manual ref walking remains for non-vectorizable per-element work and sampling access (e.g. SampledNameTable); for plain element-wise loops write the indexed form
+- Verdict: REVERSED on net10 - manual ref walk is 1.25x SLOWER
+- Indexed 239.8 ns == PreSliced 239.3 ns (0.23 ns/elem)
+- RefWalk 299.1 ns (1.25x) despite the smallest code (88 B): one extra instruction per element (the index sign extension)
+- Manual ref walking remains for sampling access (e.g. SampledNameTable); for plain element-wise loops write the indexed form
 
 ```
 

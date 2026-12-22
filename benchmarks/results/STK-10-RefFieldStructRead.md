@@ -68,8 +68,9 @@ magnitude** as cores widen - and expect the reverse when the target is a narrow 
 ## What to weigh
 
 1. **Judge by the shape of the loop, not by the quoted ratio.** This wins because each step reads a different
-   width, which keeps the index form from turning into a counted, vectorizable loop. Whole-element iteration is
-   the opposite shape and the same technique loses there by 1.21x (R-12). The two records must be read together
+   width, which keeps the index form from turning into a counted loop whose bounds check is hoisted out.
+   Whole-element iteration is the opposite shape and the same technique gains nothing there (1.00x on this
+   machine, R-12). The two records must be read together
 2. **Treat the ratio as a floor that shrinks on newer hardware.** 0.75x on Zen 3, 0.81x on Zen 5, identical
    codegen. If the number is what justifies the complexity, re-measure on the deployment target
 3. **The 0.75-0.81x is the reason to adopt it; the code-size drop is the part that carries across machines

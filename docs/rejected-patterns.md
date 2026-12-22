@@ -27,8 +27,8 @@ Measurement environment: .NET 10 and later / x86-64-v4 (Ryzen AI 9 HX 370; new m
 📉 **Measured — why it is rejected:** on net10 it is not faster in **any** shape.
 
 - Single Span: the plain `for` loop already gets full bounds-check elimination, so the manual ref form only pays the setup cost (1.07-1.13x)
-- **Walking several Spans at once** (the shape this technique was supposed to win): the JIT auto-vectorizes the indexed loop (0.36 ns/element), and manual ref walking blocks that — **1.46x slower**
-- **Sequential array walk** (`GetArrayDataReference`): same mechanism, **1.30x slower**
+- **Walking several Spans at once** (the shape this technique was supposed to win): the JIT hoists the indexed loop's bounds check out of the loop and folds the index into a byte offset (0.23 ns/element). `Unsafe.Add(ref, i)` keeps sign-extending its `int` index (`movsxd`) every pass — **1.21x slower** (1.23x on net10). Neither form is vectorized
+- **Sequential array walk** (`GetArrayDataReference`): same mechanism, **1.05x slower**
 - **Random access with a structurally guaranteed range** (array + masked index): **no difference** from the indexed form — the bounds check is effectively free
 - **Sampling access** (three computed positions in a Span): the time difference is below resolution, but **the indexed form cannot eliminate one bounds check on `value[length >> 1]`** (the Tier1 code keeps an RNGCHKFAIL path: 128 B vs 115 B, 56 vs 49 instructions) — under the noise policy this is ➖ measurement noise (codegen differs)
 
@@ -234,7 +234,7 @@ A u8 literal does have the advantage that the table address becomes a link-time 
 
 🎯 **Intent:** Speed up walking by holding the cursor in ref fields (ref T + end ref) instead of a Span plus index.
 
-📉 **Measured — why it is rejected:** For full traversal it cannot beat a plain Span for loop (249ns/1024 elements), landing at 1.21x. Reading elements one at a time through the cursor type (repeated SpanReader.Read()) is 2.06x.
+📉 **Measured — why it is rejected:** For full traversal it ties a plain Span for loop (210 ns/1024 elements, 1.00x), so there is nothing to gain. Reading elements one at a time through the cursor type (repeated SpanReader.Read()) is 1.32x.
 
 ✅ **Do this instead:** Write whole-collection processing as a Span for loop. Use cursor types only for field-granularity structured reads.
 

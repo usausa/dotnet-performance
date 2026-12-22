@@ -45,7 +45,8 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 
 - Verdict: adopted - explicit SIMD is decisively faster than scalar; write it width-agnostic (`Vector<T>`)
 - Both SIMD forms beat the scalar loop by a wide margin: Vector\<T\> 0.14x, Vector256 0.22x - the policy "use SIMD for bulk aggregation" stands regardless of CPU
-- The ranking between the two forms is CPU-width dependent: `Vector<int>.Count` follows the hardware (16 lanes on AVX-512) while `Vector256<int>` is pinned at 8 lanes, so the width-agnostic form wins here (118.3 vs 184.3 ns, non-overlapping CIs); on AVX2-only cores both run 8 wide and can come out even
+- **Correction (2026-12-22): the gap between the two forms (118.3 vs 184.3 ns, non-overlapping CIs) is not a matter of width.** `Vector<T>` is at most 256 bits by default, so `Vector<int>.Count` is 8 on AVX-512 cores too (512 bits needs `DOTNET_MaxVectorTBitWidth=512`), and both methods have the same code size on an AVX2-only machine (167 / 118 B on .NET 11). The `Vector256` form re-reads the length of the field array and sign-extends its index every iteration; the `Vector<T>` form keeps both in registers
+- `Enumerable.Sum` checks for overflow and the other three forms wrap, so its row is not the same work
 - Width-agnostic code is the safe default across CPUs; hardcode a width only when the algorithm needs specific lane semantics
 - Enumerable.Sum is 0.31x with no code of your own (BCL is vectorized) - prefer BCL SIMD APIs first
 

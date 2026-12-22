@@ -35,10 +35,11 @@ public class BenchmarkConfig : ManualConfig
 
 本リポジトリの実測はすべて JIT で取得している。パターンの価値が JIT 固有の機構(投機的脱仮想化・Dynamic PGO・階層昇格)に依存している場合、JIT の数値はそのまま持ち越せず、測る以外に知る方法がない。TYP-07 がその実例で、3 方式の順位が NativeAOT では**反転する**。
 
-素直に試すと 2 点で躓く。しかもどちらも「1 回まるごと実行してから気づく」種類の失敗である。
+素直に試すと 3 点で躓く。1 と 2 は「1 回まるごと実行してから気づく」失敗で、3 は気づかないまま数字を読み違える。
 
 1. **`DisassemblyDiagnoser` は NativeAOT 非対応。** BDN が検証段階でジョブを拒否し、AOT 行はすべて `NA` になる。しかも終了コードは 0 なので成功したように見える。上記の基本構成は常に診断器を含むため、AOT 比較には診断器を外した別 config が必要(その結果 Code Size 列は使えない)
 2. **`vswhere.exe` を `PATH` に通す必要がある**(ILCompiler のリンク段階で使用。実体は `C:\Program Files (x86)\Microsoft Visual Studio\Installer`)。通っていないと `Microsoft.NETCore.Native.targets` 内でリンクが失敗し、やはり AOT 行が全部 `NA` になる
+3. **BDN は測る機械の命令セットで発行する。** NativeAOT のツールチェーンは、指定がなければ `IlcInstructionSet` に `native` を渡す。`dotnet publish` の既定(x64 は x86-64-v2 相当で、`Vector<T>` は 128 ビット、`Vector256.IsHardwareAccelerated` は `false`)とは別のコードなので、SIMD を通る項目の数字は既定の発行物に当てはまらない。そろえるには `NativeAotSettings.Default with { InstructionSet = "x86-64-v2" }` を `CsProjNativeAotToolchain.From` に渡す
 
 そのため AOT 比較は独立ハーネス `benchmarks/PerformancePatterns.AotHarness` で行う。ハーネスはベンチマーク本体をコピーせず、AOT 比較の対象クラス(`Lab/EscapeGenerationBenchmark.cs` / `ReflectionInvokeBenchmark.cs` / `StaticAbstractCallBenchmark.cs` / `TypeHashSourceBenchmark.cs` / `TypeKeyBenchmark.cs` / `TypeKeyDispatchBenchmark.cs` / `TypeKeyDispatchSweepBenchmark.cs`)を `<Compile Include>` でリンクし、`[Config(typeof(BenchmarkConfig))]` が束縛する `PerformancePatterns.Benchmarks.BenchmarkConfig` を診断器なしの版で差し替える(`RootNamespace` を本体側に合わせてあるのはそのため)。対象を増やすには csproj にリンクを 1 行足し、`Program.cs` に `Verify()` を足す。
 
@@ -62,7 +63,7 @@ cd benchmarks/PerformancePatterns.AotHarness
 dotnet run -c Release -- --filter "*TypeKeyBenchmark*" --runtimes nativeaot11.0 --job medium
 ```
 
-**結果の読み方:** BenchmarkDotNet 0.16(0.16.0-preview.2 で確認)では `Ratio` がジョブごとに計算され、AOT 行は AOT 自身のベースライン行に対する比になる。0.15.8 までは**最初のランタイム側**のベースラインに対する比だったので、その版の結果を読むときは AOT 自身のベースライン行に対して比を取り直すこと。
+**結果の読み方:** `--runtimes` に書くランタイムは 1 つだけにする(もう 1 つのジョブはクラスの属性から来る)。`Ratio` はジョブごとに計算され、AOT 行は AOT 自身のベースライン行に対する比になる。2 つ以上書くと、BDN が最初のランタイムのジョブを基準にするので、どの行も**最初のランタイム側**のベースラインに対する比になる(0.15.8 と 0.16.0-preview.2 で同じ)。その形の結果を読むときは、それぞれのランタイム自身のベースライン行に対して比を取り直すこと。
 
 **速度ではなく前提を確認する場合:** 正しさのテストでは前提の破綻を隠してしまうことがある。TYP-07 は型ハンドルがポインタ整列であることを根拠に右 3 ビットシフトするが、仮にこれが成立しなくなってもルックアップは正しいまま(挿入時と探索時に同じシフトを掛けるため)で、潰れるのはバケット分布だけである。この種の前提は `PublishAot=true` で publish した native バイナリを直接実行して確認する。なお `PublishAot=true` のプロジェクトに対する `dotnet run` は**依然として JIT 実行**である点に注意 — このプロパティは機能スイッチを切り替えるため `RuntimeFeature.IsDynamicCodeCompiled` が既に `false` を返し、AOT 判定を自前で書くと嘘をつく。`bin/Release/<tfm>/<rid>/publish/<name>.exe` を直接実行すること。
 
@@ -151,6 +152,10 @@ net11 再検証(2026-11-19)で 単一プロセスの測定で net11 が遅く見
 ### 12. in-process で比を取る
 
 `--inProcess`(InProcessEmitToolchain)はホストのプロセスの中で測る。STK-05 の `BoxingCacheBenchmark` は同じ機械の out-of-process で 0.69 / 0.77 倍、in-process で 0.56 倍になった(割り当ての 24 B / 0 B は同じ)。カタログの数字は out-of-process(`BenchmarkConfig` にツールチェーンを指定しない)で取り、in-process の結果とは比べない。
+
+### 13. 割り当て 0 B のテストを階層コンパイルのまま動かす
+
+`GC.GetAllocatedBytesForCurrentThread()` の差を取るテストは、既定の設定では最初の呼び出し(Tier0)の箱を数え、昇格の後は 0 B になる(`IDisposable` で受けた構造体の箱が 24 → 0 B、`IEnumerable<int>` で受けた配列の列挙子が 32 → 0 B)。テストのプロジェクトに `<TieredCompilation>false</TieredCompilation>` を入れると、毎回同じ値になる。このとき PGO に頼る除去(この列挙子)は効かず 32 B のまま出るので、PGO なしで 0 B になるコードだけを対象にする。
 
 ## ⚖️ 判断基準
 
@@ -241,7 +246,7 @@ DOTNET_TieredCompilation=0 DOTNET_JitDisasm="*MethodName*" ./app.exe
 | STK-07 `new int[0]` vs `Array.Empty` | 0.137 vs 0.140 ns、信頼区間重複 | **同一コード**(どちらも 12 B の共有参照ロード) | ❌ **差なし**(net10 では両者とも割り当てゼロかつ同一コード。`[]` はスタイルとしての既定) |
 | DSP-01 インターフェース参照越しの sealed 有無 | 220.7 vs 221.9 ns、信頼区間重複 | コードサイズ 84 B で一致(一次確認) | ➖ **誤差**。具象 sealed 型保持は時間 約 2% + コードサイズ 27 vs 84 B(実利はコードサイズ/AOT 側) |
 | COL-02 Frozen の検索(string キー 16 / 256 件) | 1.00 / 0.98 倍、信頼区間重複 | — | ➖ **誤差**。検索利得がないため 8〜11 倍の構築コストが償却されず不採用条件に該当 |
-| R-02 範囲保証済みランダムアクセスの ref 化 | 245.2 vs 246.3 ns、信頼区間重複 | コードサイズ 55 vs 72 B | ➖ **誤差**。境界チェック除去の利得は実質ゼロ(逐次走査では自動ベクトル化を阻害して 1.05 倍の実害) |
+| R-02 範囲保証済みランダムアクセスの ref 化 | 245.2 vs 246.3 ns、信頼区間重複 | コードサイズ 55 vs 72 B | ➖ **誤差**。境界チェック除去の利得は実質ゼロ(逐次走査では `int` の添字の符号拡張が毎回残り 1.05 倍の実害) |
 | R-02 サンプリングアクセス(Span 3 位置)の手動 ref | 時間は分解能以下 | **別物**(索引形は境界チェック 1 本残存 = RNGCHKFAIL 経路、128 vs 115 B・56 vs 49 命令) | ➖ **誤差**。構成的に範囲保証されるホットパス(SampledNameTable.CalculateHash)では手動形を維持 |
 | R-01 typeof の static readonly キャッシュ | 完全に同値 | Tier1 で**同一の即値ロードに一致**(11 B。昇格前はキャッシュ側に初期化チェックが残り 48 B) | ❌ **差なし**(コールドパスではキャッシュ側が不利ですらある) |
 | R-04 ループ構文 for / while | 完全に同値 | **命令列一致**(28 B) | ❌ **差なし**(「正規化」が成り立つのはこの 2 形式) |
@@ -290,7 +295,7 @@ DOTNET_TieredCompilation=0 DOTNET_JitDisasm="*MethodName*" ./app.exe
 | ④ | pinned バッファ(GC.AllocateArray(pinned: true)) | POH 常駐 I/O バッファによるピン止めコスト回避 | BUF-01 / BUF-02 | ❌ 性能目的は不採用一覧へ(fixed は実測無料。POH は長寿命断片化対策専用) |
 | ④ | BitOperations 活用 | TrailingZeroCount / PopCount / Log2 によるスキャン・計算のループ除去 | BIT-02 | ✅ 収録([BIT-03](../README.ja.md#-bit-03-bitoperations-によるビット走査計数)、走査 7.6 倍・PopCount 67 倍) |
 | ⑤ | SIMD 実装例(Vector128/256) | 合計・検索・変換の明示的 SIMD 化。スカラー・`Vector<T>`・組み込み関数の比較 | JIT-02 / BIT | ✅ 収録([VEC-01](../README.ja.md#-vec-01-明示的-simdvectort--vector256)、Vector256 8.9 倍。BCL 済み API 優先の指針付き) |
-| ⑤ | ref フィールドによる ref struct 設計(C# 11) | カーソルを Span + index でなく ref T で保持する設計のコスト比較 | STK-01 | ❌ 反復用途は不採用一覧へ(for 比 1.21 倍で利得なし) |
+| ⑤ | ref フィールドによる ref struct 設計(C# 11) | カーソルを Span + index でなく ref T で保持する設計のコスト比較 | STK-01 | ❌ 反復用途は不採用一覧へ(for と同速の 1.00 倍で利得なし) |
 | ⑤ | P/Invoke 高速化 | \[LibraryImport\] + Span 渡し + \[SuppressGCTransition\](短時間ネイティブ呼び出しの GC 遷移省略)の効果と制約 | BUF-05 | ❌ 不採用リストへ移動(R-19。LibraryImport は標準の宣言方法であって最適化ではない。SuppressGCTransition は計測で利得なし) |
 | ⑤ | System.Threading.Channels | 生産者消費者キュー。Bounded/Unbounded・SingleReader/SingleWriter オプションの効果 | DSP-03 | ✅ 収録([ASY-02](../README.ja.md#-asy-02-systemthreadingchannels-による生産者消費者)、~45ns/要素・Bounded は 2 倍) |
 | ⑤ | System.IO.Pipelines | PipeReader/PipeWriter による I/O パイプライン。Stream 直接処理との比較 | BUF-02 | ✅ 条件付き収録([ASY-03](../README.ja.md#-asy-03-systemiopipelines)、小データは 1.63 倍・アロケーション 1/80。64KB デッドロック注意) |

@@ -40,6 +40,7 @@ A pattern catalog for building libraries that work under Native AOT and trimming
 | [AOTP-11](#aotp-11-metadata-of-a-property-reached-through-an-interface) | Metadata of a property reached through an interface | Medium | `GetRuntimeProperty` returns null, then `NullReferenceException` | Widen the requirement / generated accessor |
 | [AOTP-12](#aotp-12-creating-an-array-of-a-value-type-at-runtime) | Creating an array of a value type at runtime | Medium | `'S[]' is missing native code or metadata` | Reference the array type so it survives |
 | [AOTP-13](#aotp-13-generic-type-tests-with-a-nullable-type-argument) | Generic type tests with a Nullable type argument | Medium | Never returns on .NET 10 | Publish on .NET 11; test the published exe |
+| [AOTP-14](#aotp-14-generic-static-abstract-methods-on-a-generic-interface) | Generic static abstract methods on a generic interface | Low | Publishing fails on .NET 10 | Publish on .NET 11 / make the method non-generic |
 
 ### AOTP-01: Reflection.Emit
 
@@ -177,6 +178,27 @@ For dynamic patterns, consider replacing the regex with `string.StartsWith` / `c
 **Mitigation:** fixed in .NET 11, so publish Native AOT apps on .NET 11. **Rewriting `o is T t` as `o is T` plus `(T)o` does not avoid it.** A fallback that converts through `typeof(T)` returned in every shape tested, but no rewrite is guaranteed, so while .NET 10 is a target, check each shape with the published executable.
 
 **Detection:** it does not reproduce under the JIT. Run the executable published with Native AOT under a time limit and treat a timeout as a failure. **Do not box the `Nullable<U>` value in the check's own output** (`Console.WriteLine(long?)` boxes it; print `GetValueOrDefault()` instead): that alone made hanging shapes return, so the check passes without testing anything.
+
+### AOTP-14: Generic static abstract methods on a generic interface
+
+**Problem:** when a generic interface declares a **generic static abstract method**, the interface's type argument is a **reference type**, and the generic method that calls it through a type parameter is **not inlined**, .NET 10 Native AOT (ILCompiler 10.0.16) **fails to publish** (`VTable of type 'IWitness`1<System.__Canon>' not computed by the IL scanner`). It does not matter whether the implementer is a struct or a class. It runs under the JIT and compiles without a warning.
+
+```csharp
+public interface IWitness<T>
+{
+    static abstract void Accept<V>(ref V visitor, T value) where V : struct, IVisitor;
+}
+
+// ❌ With T = string, publishing fails on .NET 10 (T = int is fine; the loop keeps it from being inlined)
+static void Visit<T, W>(ref Printer visitor, T[] values) where W : IWitness<T>
+{
+    foreach (var value in values) { W.Accept(ref visitor, value); }
+}
+```
+
+**Mitigation:** fixed in .NET 11 (published and run on 11.0.1). While .NET 10 is a target, remove the method's own type parameter: non-generic static abstract methods and properties publish on .NET 10 under the same conditions. Putting `AggressiveInlining` on the caller also got through, but do not rely on it: inlining is not guaranteed.
+
+**Detection:** it only shows when publishing, so put a publish of the verification app in CI ([AOTS-11](#aots-11-project-settings-and-ci-verification)).
 
 ---
 
@@ -378,6 +400,37 @@ Replaces a method's return value with a constant at trim time, removing the feat
 
 This is how you implement the "feature switch pattern": wrap the reflection-using code in a feature switch (`AppContext.TryGetSwitch`), pin it to false at trim time → the whole branch disappears.
 
+**From .NET 9 on an attribute does it.** Put `[FeatureSwitchDefinition]` on the property instead of writing the XML. When the consumer publishes with a fixed value, the `false` branch is gone from the output (checked with .NET 10 and 11 Native AOT):
+
+```csharp
+[FeatureSwitchDefinition("MyLib.Reflection")]
+public static bool IsReflectionEnabled => !AppContext.TryGetSwitch("MyLib.Reflection", out var enabled) || enabled;
+```
+
+```xml
+<!-- In the consumer's csproj (or the library's buildTransitive targets) -->
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="MyLib.Reflection" Value="false" Trim="true" />
+</ItemGroup>
+```
+
+**To leave a feature out without a switch, let the feature register itself.** If the core calls the feature directly behind a run-time condition, the code stays even in apps that never use it. Give the core only an entry-point delegate and have the feature's `Use()` assign it, and apps that do not call `Use()` lose the feature with its dependencies (a feature built on `Regex`: 1,735,680 B when called directly, 926,208 B when registered; .NET 11 Native AOT):
+
+```csharp
+public static class Engine
+{
+    public static Func<int, int>? FeatureHandler { get; set; }
+
+    public static int Process(int value, bool useFeature)
+        => useFeature ? (FeatureHandler ?? throw new InvalidOperationException("Call Feature.Use first."))(value) : value;
+}
+
+public static class Feature
+{
+    public static void Use() => Engine.FeatureHandler = Run;
+}
+```
+
 ### AOTS-11: Project settings and CI verification
 
 **Library project:**
@@ -406,6 +459,20 @@ dotnet publish -r win-x64 -c Release -p:PublishAot=true
 ```
 
 Only declare `IsAotCompatible` once you meet the bar: a warning-free build with `PublishAot=true`, plus execution tests run in an AOT environment.
+
+**Precomputed static initializers:** Native AOT bakes the values of static initializers it can compute at publish time into the executable (no first-use cost, and no initialized-yet check on every read). A type with even one initializer it cannot compute falls back to run-time initialization as a whole. **There is no warning when that happens**, so check the publish output:
+
+```powershell
+dotnet publish -r win-x64 -c Release -p:IlcVerboseLogging=true | Select-String "preinitialize '\[MyLib\]"
+```
+
+| | Initializer shape (the same on ILC 10.0.16 and 11.0.1) |
+|---|---|
+| ✅ Baked in | Arrays of numbers, enums or reference-free structs (up to 8,192 elements), tables built in loops with `+` `*` `/` `%` `<<`, singletons without reference-type fields, `static` lambdas, `typeof(X)`, `TimeSpan.FromSeconds` |
+| ❌ At run time | Loops using `^` `>>` `~`, `string[]` / `Type[]` / `object[]`, string concatenation, `List` / `Dictionary` / `FrozenDictionary`, `SearchValues.Create`, `Encoding`, `Lock`, `new Guid("…")`, `new DateTime(year, month, day)`, singletons with a reference-type field |
+
+- Keep tables that bake in and values that do not in **separate classes**. In one class, reading the table carries the check too
+- A constant table written as `static ReadOnlySpan<int> Table => [1, 2, 3];` needs no static initializer at all
 
 ---
 

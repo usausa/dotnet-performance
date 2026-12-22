@@ -35,10 +35,11 @@ public class BenchmarkConfig : ManualConfig
 
 Every measurement in this repository is taken under JIT. When a pattern's value depends on JIT-only machinery — speculative devirtualization, Dynamic PGO, tiered promotion — the JIT number does not carry over, and the only way to know is to measure. TYP-07 is the worked example: the ranking of its three variants **reverses** under NativeAOT.
 
-Two things block a naive attempt, and both cost a full run to discover:
+Three things trip a naive attempt. The first two cost a full run to discover; the third goes unnoticed and the numbers are misread:
 
 1. **`DisassemblyDiagnoser` is not supported on NativeAOT.** BDN rejects the job at validation and every AOT row comes out `NA` — with exit code 0, so it looks like a successful run. Since the base configuration above always carries the diagnoser, an AOT comparison needs a separate config without it (and therefore no Code Size column)
 2. **`vswhere.exe` must be on `PATH`** for the ILCompiler link step (`C:\Program Files (x86)\Microsoft Visual Studio\Installer`). Without it the link fails inside `Microsoft.NETCore.Native.targets` and, again, every AOT row is `NA`
+3. **BDN publishes for the instruction set of the measuring machine.** Unless told otherwise, its NativeAOT toolchain passes `native` as `IlcInstructionSet`. That is different code from a default `dotnet publish` (on x64 the equivalent of x86-64-v2: `Vector<T>` is 128 bits and `Vector256.IsHardwareAccelerated` is `false`), so numbers for anything that goes through SIMD do not apply to a default publish. To match it, pass `NativeAotSettings.Default with { InstructionSet = "x86-64-v2" }` to `CsProjNativeAotToolchain.From`
 
 So an AOT comparison is run from the standalone harness `benchmarks/PerformancePatterns.AotHarness`. It does not copy the benchmark bodies: it links the classes that have an AOT comparison (`Lab/EscapeGenerationBenchmark.cs` / `ReflectionInvokeBenchmark.cs` / `StaticAbstractCallBenchmark.cs` / `TypeHashSourceBenchmark.cs` / `TypeKeyBenchmark.cs` / `TypeKeyDispatchBenchmark.cs` / `TypeKeyDispatchSweepBenchmark.cs`) with `<Compile Include>` and substitutes the `PerformancePatterns.Benchmarks.BenchmarkConfig` that their `[Config(typeof(BenchmarkConfig))]` binds to with a diagnoser-free version (which is why its `RootNamespace` matches the main project). To add a class, add one link line to the csproj and its `Verify()` call to `Program.cs`.
 
@@ -62,7 +63,7 @@ cd benchmarks/PerformancePatterns.AotHarness
 dotnet run -c Release -- --filter "*TypeKeyBenchmark*" --runtimes nativeaot11.0 --job medium
 ```
 
-**Reading the result:** with BenchmarkDotNet 0.16 (checked on 0.16.0-preview.2) `Ratio` is computed per job, so the AOT rows are already relative to the AOT run's own baseline row. Up to 0.15.8 it was computed against the baseline **on the first runtime**; when reading results from that version, re-derive the AOT ratios against the AOT baseline row.
+**Reading the result:** give `--runtimes` a single runtime (the other job comes from the class attribute). `Ratio` is then computed per job, so the AOT rows are relative to the AOT run's own baseline row. With two or more, BDN marks the job of the first runtime as the baseline, and every row becomes relative to the baseline **on the first runtime** (the same in 0.15.8 and 0.16.0-preview.2); when reading a result taken that way, re-derive the ratios against each runtime's own baseline row.
 
 **Checking an assumption rather than a speed:** correctness tests can hide a broken assumption. TYP-07 shifts the type handle right by 3 because it is pointer-aligned; if that stopped holding, lookups would still be correct — the same shift applies at insert and at lookup — and only the bucket distribution would collapse. Assumptions like that need a direct probe, published with `PublishAot=true` and run as the native binary. Note that `dotnet run` on a project with `PublishAot=true` is **still a JIT run**: the property flips the feature switches, so `RuntimeFeature.IsDynamicCodeCompiled` already reads `false` and an AOT self-check will lie. Run `bin/Release/<tfm>/<rid>/publish/<name>.exe` directly.
 
@@ -151,6 +152,10 @@ The far call form costs nothing measurable inside heavy library paths (ArrayPool
 ### 12. Taking ratios in-process
 
 `--inProcess` (InProcessEmitToolchain) measures inside the host process. STK-05's `BoxingCacheBenchmark` gave 0.69x and 0.77x out-of-process and 0.56x in-process on the same machine (the allocation, 24 B / 0 B, was the same). Take catalog numbers out-of-process (`BenchmarkConfig` sets no toolchain) and do not compare them with in-process results.
+
+### 13. Running a zero-allocation test with tiered compilation on
+
+A test that takes the difference of `GC.GetAllocatedBytesForCurrentThread()` counts the box in the first calls (Tier0) under the default settings and reads 0 B after promotion (a struct held as `IDisposable`: 24 → 0 B; the enumerator of an array held as `IEnumerable<int>`: 32 → 0 B). Put `<TieredCompilation>false</TieredCompilation>` in the test project and the number is the same every time. Removals that rely on PGO (that enumerator) do not happen then and stay at 32 B, so test only code that is 0 B without PGO.
 
 ## ⚖️ Decision criteria
 
@@ -241,7 +246,7 @@ Differences that measurement could not resolve, listed together with the result 
 | STK-07 `new int[0]` vs `Array.Empty` | 0.137 vs 0.140 ns, overlapping CIs | **Identical code** (both a 12 B shared-reference load) | ❌ **No difference** (on net10 both allocate nothing and compile identically; `[]` remains the stylistic default) |
 | DSP-01 sealed or not, through an interface reference | 220.7 vs 221.9 ns, overlapping CIs | Code size matches at 84 B (first pass) | ➖ **Measurement noise**. The concrete sealed type buys ~2% time and a 27 vs 84 B code-size win (its payoff is code size/AOT, not wall-clock) |
 | COL-02 Frozen lookup (string keys, 16 / 256 entries) | 1.00 / 0.98x, overlapping CIs | — | ➖ **Measurement noise**. With no lookup gain, the 8-11x construction cost never amortizes, which meets the rejection condition |
-| R-02 Switching range-guaranteed random access to refs | 245.2 vs 246.3 ns, overlapping CIs | Code size 55 vs 72 B | ➖ **Measurement noise**. The gain from bounds-check elimination is effectively zero (and the ref form costs 1.05x on a sequential walk by defeating auto-vectorization) |
+| R-02 Switching range-guaranteed random access to refs | 245.2 vs 246.3 ns, overlapping CIs | Code size 55 vs 72 B | ➖ **Measurement noise**. The gain from bounds-check elimination is effectively zero (and the ref form costs 1.05x on a sequential walk by sign-extending its `int` index every pass) |
 | R-02 manual ref for sampling access (3 positions in a Span) | Time below resolution | **Different** (the indexed form keeps one bounds check = an RNGCHKFAIL path, 128 vs 115 B, 56 vs 49 instructions) | ➖ **Measurement noise**. The manual form is kept on hot paths whose range is guaranteed by construction (SampledNameTable.CalculateHash) |
 | R-01 static readonly cache for typeof | Exactly equal | At Tier1 both **collapse to the same immediate load** (11 B. Before promotion, the cached side still carries an init check at 48 B) | ❌ **No difference** (on a cold path the cached side is actually worse) |
 | R-04 Loop syntax: for / while | Exactly equal | **Identical instruction sequence** (28 B) | ❌ **No difference** ("normalization" holds for these two forms) |
@@ -290,7 +295,7 @@ Differences that measurement could not resolve, listed together with the result 
 | ④ | Pinned buffers (GC.AllocateArray(pinned: true)) | Avoiding pinning cost with I/O buffers resident in the POH | BUF-01 / BUF-02 | ❌ Moved to the rejected list for performance purposes (fixed measures as free. The POH is strictly a countermeasure for long-lived fragmentation) |
 | ④ | Putting BitOperations to work | Removing scan/compute loops with TrailingZeroCount / PopCount / Log2 | BIT-02 | ✅ Documented ([BIT-03](../README.md#-bit-03-bit-scanning-and-counting-with-bitoperations), scanning 7.6x / PopCount 67x) |
 | ⑤ | SIMD implementation examples (Vector128/256) | Explicit SIMD for sum, search, and conversion. Comparing scalar, `Vector<T>`, and intrinsics | JIT-02 / BIT | ✅ Documented ([VEC-01](../README.md#-vec-01-explicit-simd-vectort--vector256), Vector256 8.9x. With guidance to prefer BCL APIs that already do this) |
-| ⑤ | ref struct design built on ref fields (C# 11) | Cost comparison for holding the cursor as a ref T rather than a Span plus index | STK-01 | ❌ Iteration use moved to the rejected list (1.21x against for, so no gain) |
+| ⑤ | ref struct design built on ref fields (C# 11) | Cost comparison for holding the cursor as a ref T rather than a Span plus index | STK-01 | ❌ Iteration use moved to the rejected list (1.00x against for, so no gain) |
 | ⑤ | Speeding up P/Invoke | Effects and constraints of \[LibraryImport\] plus passing Spans plus \[SuppressGCTransition\] (skipping the GC transition for short native calls) | BUF-05 | ❌ Moved to the rejected list (R-19. LibraryImport is the standard declaration, not an optimization; SuppressGCTransition shows no measurable win) |
 | ⑤ | System.Threading.Channels | Producer-consumer queues. Effect of the Bounded/Unbounded and SingleReader/SingleWriter options | DSP-03 | ✅ Documented ([ASY-02](../README.md#-asy-02-producerconsumer-with-systemthreadingchannels), ~45ns/element. Bounded is 2x) |
 | ⑤ | System.IO.Pipelines | I/O pipelines via PipeReader/PipeWriter. Compared against processing a Stream directly | BUF-02 | ✅ Documented conditionally ([ASY-03](../README.md#-asy-03-systemiopipelines), 1.63x on small data / 1/80 the allocation. Watch out for the 64KB deadlock) |

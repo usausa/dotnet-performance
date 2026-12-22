@@ -122,6 +122,45 @@ public static class Program
         BitCastStructVectorBenchmark.Verify();
         SpanSortComparerBenchmark.Verify();
         FrozenBuildSourceBenchmark.Verify();
+        DoubleFormatterBenchmark.Verify();
+        DoubleTwoDecimalsBenchmark.Verify();
+        StaticInitializerBenchmark.Verify();
+        ThreadStaticHolderBenchmark.Verify();
+        VectorWidthBenchmark.Verify();
+        FloatSumBenchmark.Verify();
+        SampledHashSkewBenchmark.Verify();
+        PooledLeaseBenchmark.Verify();
+        SchedulerWaitBenchmark.Verify();
+        ParallelSumBenchmark.Verify();
+        ParallelComputeBenchmark.Verify();
+        TopKBenchmark.Verify();
+        TypeInitGranularityBenchmark.Verify();
+        ShapeVisitorBenchmark.Verify();
+        StructQueryBenchmark.Verify();
+        StructChainBenchmark.Verify();
+        StrategyFieldBenchmark.Verify();
+        HandoffSpinBenchmark.Verify();
+        ConditionalExchangeBenchmark.Verify();
+        ConditionalExchangeContendedBenchmark.Verify();
+        SnapshotReadBenchmark.Verify();
+        SnapshotReadContendedBenchmark.Verify();
+        MetricsGateBenchmark.Verify();
+        AsyncLocalWriteBenchmark.Verify();
+        FixedDigitsBenchmark.Verify();
+        SmallFileReadBenchmark.Verify();
+        ErrorPositionBenchmark.Verify();
+        CountThenCreateBenchmark.Verify();
+        LruHitBenchmark.Verify();
+        LruInsertBenchmark.Verify();
+        IntKeyTableBenchmark.Verify();
+        HashCombineBenchmark.Verify();
+        HashCombineLookupBenchmark.Verify();
+        ThreadScratchBenchmark.Verify();
+        PatternFill3Benchmark.Verify();
+        PatternFill24Benchmark.Verify();
+        VisitedMarkBenchmark.Verify();
+        ColdStackallocBenchmark.Verify();
+        EmptyEnumeratorBenchmark.Verify();
 #if NET11_0_OR_GREATER
         WhiteSpaceSearchBenchmark.Verify();
         GZipEncoderBenchmark.Verify();
@@ -301,6 +340,45 @@ public static class Program
                 typeof(ArrayCovarianceBenchmark),
                 typeof(BitCastStructVectorBenchmark),
                 typeof(SpanSortComparerBenchmark),
+                typeof(DoubleFormatterBenchmark),
+                typeof(DoubleTwoDecimalsBenchmark),
+                typeof(StaticInitializerBenchmark),
+                typeof(ThreadStaticHolderBenchmark),
+                typeof(VectorWidthBenchmark),
+                typeof(FloatSumBenchmark),
+                typeof(SampledHashSkewBenchmark),
+                typeof(PooledLeaseBenchmark),
+                typeof(SchedulerWaitBenchmark),
+                typeof(ParallelSumBenchmark),
+                typeof(ParallelComputeBenchmark),
+                typeof(TopKBenchmark),
+                typeof(TypeInitGranularityBenchmark),
+                typeof(ShapeVisitorBenchmark),
+                typeof(StructQueryBenchmark),
+                typeof(StructChainBenchmark),
+                typeof(StrategyFieldBenchmark),
+                typeof(HandoffSpinBenchmark),
+                typeof(ConditionalExchangeBenchmark),
+                typeof(ConditionalExchangeContendedBenchmark),
+                typeof(SnapshotReadBenchmark),
+                typeof(SnapshotReadContendedBenchmark),
+                typeof(MetricsGateBenchmark),
+                typeof(AsyncLocalWriteBenchmark),
+                typeof(FixedDigitsBenchmark),
+                typeof(SmallFileReadBenchmark),
+                typeof(ErrorPositionBenchmark),
+                typeof(CountThenCreateBenchmark),
+                typeof(LruHitBenchmark),
+                typeof(LruInsertBenchmark),
+                typeof(IntKeyTableBenchmark),
+                typeof(HashCombineBenchmark),
+                typeof(HashCombineLookupBenchmark),
+                typeof(ThreadScratchBenchmark),
+                typeof(PatternFill3Benchmark),
+                typeof(PatternFill24Benchmark),
+                typeof(VisitedMarkBenchmark),
+                typeof(ColdStackallocBenchmark),
+                typeof(EmptyEnumeratorBenchmark),
 #if NET11_0_OR_GREATER
                 typeof(WhiteSpaceSearchBenchmark),
                 typeof(GZipEncoderBenchmark),

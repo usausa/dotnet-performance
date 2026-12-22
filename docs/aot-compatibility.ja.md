@@ -40,6 +40,7 @@ Native AOT・トリミング対応ライブラリを実装するためのパタ�
 | [AOTP-11](#aotp-11-インターフェース経由のプロパティのメタデータ) | インターフェース経由のプロパティのメタデータ | 中 | `GetRuntimeProperty` が null を返し `NullReferenceException` | 要求を広げる / 生成アクセサ |
 | [AOTP-12](#aotp-12-値型の配列の実行時生成) | 値型の配列の実行時生成 | 中 | `'S[]' is missing native code or metadata` | 配列の型を参照して残す |
 | [AOTP-13](#aotp-13-nullable-を型引数にした総称の型テスト) | Nullable を型引数にした総称の型テスト | 中 | .NET 10 で返らない | .NET 11 で発行し、発行した exe で確かめる |
+| [AOTP-14](#aotp-14-総称インターフェースの総称の静的抽象メソッド) | 総称インターフェースの総称の静的抽象メソッド | 低 | .NET 10 で発行が失敗する | .NET 11 で発行 / 総称でないメソッドにする |
 
 ### AOTP-01: Reflection.Emit
 
@@ -177,6 +178,27 @@ private static partial Regex LikeEscapePattern();
 **対策:** .NET 11 で直っているので、Native AOT のアプリは .NET 11 で発行する。**`o is T t` を `o is T` と `(T)o` に書き換えても避けられない。** `typeof(T)` を通して変換する落ち先があると確かめたどの形でも返ったが、確実な書き換えはないので、.NET 10 を対象に含める間は形ごとに発行した実行ファイルで確かめる。
 
 **検出:** JIT では再現しない。Native AOT で発行した実行ファイルを時間制限を付けて動かし、打ち切りを失敗にする。**確かめの出力で `Nullable<U>` の値を箱に入れない**(`Console.WriteLine(long?)` は箱に入れる。`GetValueOrDefault()` を出す)。それだけで返らない形も返るので、何も確かめないまま通ってしまう。
+
+### AOTP-14: 総称インターフェースの総称の静的抽象メソッド
+
+**問題:** 総称のインターフェースに**総称の静的抽象メソッド**があり、インターフェースの型引数が**参照型**で、それを型引数越しに呼ぶ総称メソッドが**インライン化されない**と、.NET 10 の Native AOT(ILCompiler 10.0.16)で**発行が失敗する**(`VTable of type 'IWitness`1<System.__Canon>' not computed by the IL scanner`)。実装する側は構造体でもクラスでも同じ。JIT では動き、コンパイルでも警告が出ない。
+
+```csharp
+public interface IWitness<T>
+{
+    static abstract void Accept<V>(ref V visitor, T value) where V : struct, IVisitor;
+}
+
+// ❌ T が string だと .NET 10 で発行が失敗する(T が int なら通る。ループがあるのでインライン化されない)
+static void Visit<T, W>(ref Printer visitor, T[] values) where W : IWitness<T>
+{
+    foreach (var value in values) { W.Accept(ref visitor, value); }
+}
+```
+
+**対策:** .NET 11 で直っている(11.0.1 で発行と実行を確認)。.NET 10 を対象に含める間は、メソッドの型引数をなくす。総称でない静的抽象メソッド・プロパティは、同じ条件でも .NET 10 で発行できる。呼ぶ側に `AggressiveInlining` を付けた形も通ったが、インライン化は保証されないので当てにしない。
+
+**検出:** 発行して初めて分かるので、検証用アプリの発行を CI に入れる([AOTS-11](#aots-11-プロジェクト設定と-ci-検証))。
 
 ---
 
@@ -378,6 +400,37 @@ public static Func<T> CreateFactory<[DynamicallyAccessedMembers(
 
 リフレクション使用部をフィーチャースイッチ(`AppContext.TryGetSwitch`)で括り、トリミング時に false 固定 → 分岐ごと削除、という「フィーチャースイッチパターン」の実現手段。
 
+**.NET 9 以降は属性で書ける。** XML の代わりに `[FeatureSwitchDefinition]` を付ける。利用側が値を決めて発行すると、`false` の分岐が発行物から消える(.NET 10・11 の Native AOT で確認):
+
+```csharp
+[FeatureSwitchDefinition("MyLib.Reflection")]
+public static bool IsReflectionEnabled => !AppContext.TryGetSwitch("MyLib.Reflection", out var enabled) || enabled;
+```
+
+```xml
+<!-- 利用側の csproj(ライブラリの buildTransitive の targets でもよい) -->
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="MyLib.Reflection" Value="false" Trim="true" />
+</ItemGroup>
+```
+
+**スイッチなしで切り離すなら、機能の側から登録させる。** 本体が実行時の条件で機能を直接呼ぶと、使わないアプリの発行物にもコードが残る。本体は入口のデリゲートだけを持ち、機能の側の `Use()` が代入する形にすると、`Use()` を呼ばないアプリからは依存ごと消える(`Regex` を使う機能で、直接呼ぶ形 1,735,680 B、登録の形 926,208 B。.NET 11 の Native AOT):
+
+```csharp
+public static class Engine
+{
+    public static Func<int, int>? FeatureHandler { get; set; }
+
+    public static int Process(int value, bool useFeature)
+        => useFeature ? (FeatureHandler ?? throw new InvalidOperationException("Call Feature.Use first."))(value) : value;
+}
+
+public static class Feature
+{
+    public static void Use() => Engine.FeatureHandler = Run;
+}
+```
+
 ### AOTS-11: プロジェクト設定と CI 検証
 
 **ライブラリプロジェクト:**
@@ -406,6 +459,20 @@ dotnet publish -r win-x64 -c Release -p:PublishAot=true
 ```
 
 `IsAotCompatible` の宣言は「`PublishAot=true` でビルドして警告ゼロ + AOT 環境での実行テスト済み」を満たしてから行う。
+
+**静的初期化子の事前計算:** Native AOT は、発行時に計算できる静的初期化子の値を実行ファイルに焼き込む(初回のコストも、読み出しのたびの初期化の確認もなくなる)。計算できない初期化子が 1 つでもある型は、型全体が実行時の初期化に戻る。**失敗しても警告は出ない**ので、発行の出力で確かめる:
+
+```powershell
+dotnet publish -r win-x64 -c Release -p:IlcVerboseLogging=true | Select-String "preinitialize '\[MyLib\]"
+```
+
+| | 初期化子の形(ILC 10.0.16・11.0.1 で同じ) |
+|---|---|
+| ✅ 焼き込まれる | 数値・列挙・参照を含まない構造体の配列(8,192 要素まで)、`+` `*` `/` `%` `<<` のループで作る表、参照型のフィールドを持たないシングルトン、`static` ラムダ、`typeof(X)`、`TimeSpan.FromSeconds` |
+| ❌ 実行時になる | `^` `>>` `~` を使うループ、`string[]`・`Type[]`・`object[]`、文字列の連結、`List`・`Dictionary`・`FrozenDictionary`、`SearchValues.Create`、`Encoding`、`Lock`、`new Guid("…")`、`new DateTime(年, 月, 日)`、参照型のフィールドを持つシングルトン |
+
+- 焼き込まれる表と実行時になる値は**別のクラスに分ける**。同じクラスに置くと、表の読み出しにも確認が付く
+- 定数の表は `static ReadOnlySpan<int> Table => [1, 2, 3];` なら静的初期化子そのものが要らない
 
 ---
 
