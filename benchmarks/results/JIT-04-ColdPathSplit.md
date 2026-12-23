@@ -1,5 +1,75 @@
 # JIT-04: Cold-path split (isolated micro)
 
+## Rarely taken stackalloc (2026-12-23, HX 370)
+
+- Verdict: **adopted** - move a `stackalloc` that only a rare branch needs into a separate method
+- First run: 2.106 → 0.659 ns with StdDev 22 %; launch 1 stayed at 0.806 ns and launch 2 at 0.523 ns. The second run:
+  2.147 → 0.816 ns. The catalog gives 0.52-0.82 ns (0.25-0.38x). Code size 1,691 → 163 B
+- NativeAOT: 2.207 → 0.547 ns (0.25x); the JIT job of that run reads 2.094 → 0.666 ns (StdDev 22 %)
+
+### ColdStackallocBenchmark (first run)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|----------------------- |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|----------:|------------:|
+| StackallocInHotMethod  | 2.1057 ns | 0.0100 ns | 0.0143 ns | 2.1079 ns | 2.0744 ns | 2.1304 ns | 2.1246 ns |  1.00 |    0.00 |   1,691 B |         - |          NA |
+| StackallocInColdMethod | 0.6591 ns | 0.0984 ns | 0.1442 ns | 0.5276 ns | 0.5173 ns | 0.8115 ns | 0.8067 ns |  0.31 |    0.07 |     163 B |         - |          NA |
+
+### ColdStackallocBenchmark (second run)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80.48 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | Code Size | Allocated | Alloc Ratio |
+|----------------------- |----------:|----------:|----------:|----------:|----------:|----------:|------:|----------:|----------:|------------:|
+| StackallocInHotMethod  | 2.1465 ns | 0.0183 ns | 0.0268 ns | 2.0863 ns | 2.1864 ns | 2.1774 ns |  1.00 |   1,691 B |         - |          NA |
+| StackallocInColdMethod | 0.8157 ns | 0.0037 ns | 0.0055 ns | 0.8058 ns | 0.8284 ns | 0.8223 ns |  0.38 |     163 B |         - |          NA |
+
+### ColdStackallocBenchmark (JIT / NativeAOT)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.4 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  NativeAOT 11.0      : .NET 11.0.0, X64 NativeAOT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Job                 | Runtime        | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Allocated | Alloc Ratio |
+|----------------------- |-------------------- |--------------- |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|------------:|
+| StackallocInHotMethod  | MediumRun-.NET 11.0 | .NET 11.0      | 2.0941 ns | 0.0113 ns | 0.0169 ns | 2.0896 ns | 2.0720 ns | 2.1266 ns | 2.1184 ns |  1.00 |    0.00 |         - |          NA |
+| StackallocInColdMethod | MediumRun-.NET 11.0 | .NET 11.0      | 0.6656 ns | 0.1025 ns | 0.1437 ns | 0.7988 ns | 0.5171 ns | 0.8051 ns | 0.8029 ns |  0.32 |    0.07 |         - |          NA |
+|                        |                     |                |           |           |           |           |           |           |           |       |         |           |             |
+| StackallocInHotMethod  | NativeAOT 11.0      | NativeAOT 11.0 | 2.2070 ns | 0.0099 ns | 0.0148 ns | 2.2046 ns | 2.1875 ns | 2.2454 ns | 2.2260 ns |  1.00 |    0.00 |         - |          NA |
+| StackallocInColdMethod | NativeAOT 11.0      | NativeAOT 11.0 | 0.5474 ns | 0.0038 ns | 0.0055 ns | 0.5468 ns | 0.5405 ns | 0.5633 ns | 0.5532 ns |  0.25 |    0.00 |         - |          NA |
+
 ## Inlining a getter that throws (2026-12-01, HX 370)
 
 - Verdict: the catalog's "a method containing `throw` is not inlined" does not hold for the JIT. The three

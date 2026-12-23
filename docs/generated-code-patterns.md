@@ -106,7 +106,7 @@ internal static class OrderJson
 
 **Measured evidence:** Assembling every time costs 57.0 ns + 760 B → dictionary cache 2.7 ns → **generic static read ~0 ns (below measurement resolution) / 6 B of code**. Generated code can push the fastest form (the static read) one step further, down to a const → [TYP-06-StaticArtifact.md](../benchmarks/results/TYP-06-StaticArtifact.md)
 
-**Caveats:** Artifacts that depend on generic type arguments should be generated in the `static class Cache<T>` form (TYP-04 / TYP-06). Design the type initializer so it never throws.
+**Caveats:** Artifacts that depend on generic type arguments should be generated in the `static class Cache<T>` form (TYP-04 / TYP-06). Design the type initializer so it never throws. **Put only what is needed first (such as `Instance`) in the type initializer and move the remaining tables to a nested type.** The nested type's initializer does not run until the table is first read. A startup that only registers 36 types went from 2.87 ms with the table in the same type to 1.35 ms with a nested type (0.47x, mean of 30 fresh processes). On NativeAOT it went from 37.0 to 14.7 µs (0.40x, median of 30) → [LAB-TypeInitGranularity.md](../benchmarks/results/LAB-TypeInitGranularity.md)
 
 ---
 
@@ -213,7 +213,7 @@ return string.Create(length, state, static (span, s) => { /* a sequence of CopyT
 - Table-driven fixed formats → [TXT-01-Utf8DateTimeFormatter.md](../benchmarks/results/TXT-01-Utf8DateTimeFormatter.md)
 - **Never generate hand-written digit-packing loops** (2.5–4.8x slower than `TryFormat`, R-16) → [TXT-09-FixedFieldFormat.md](../benchmarks/results/TXT-09-FixedFieldFormat.md)
 
-**Caveats:** Make `IBufferWriter<T>` (BUF-02) or direct Span writes (SEQ-02) the default sink for sequential writing in generated code.
+**Caveats:** Make `IBufferWriter<T>` (BUF-02) or direct Span writes (SEQ-02) the default sink for sequential writing in generated code. When there are several member-by-member writers, generate only the member sequence as `Accept<TVisitor>(ref TVisitor)` and write each task as a struct visitor (the same as hand-written code under the JIT, 0.10x of a getter table that returns `object`; GEN-04).
 
 ---
 

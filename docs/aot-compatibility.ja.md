@@ -471,7 +471,7 @@ dotnet publish -r win-x64 -c Release -p:IlcVerboseLogging=true | Select-String "
 | ✅ 焼き込まれる | 数値・列挙・参照を含まない構造体の配列(8,192 要素まで)、`+` `*` `/` `%` `<<` のループで作る表、参照型のフィールドを持たないシングルトン、`static` ラムダ、`typeof(X)`、`TimeSpan.FromSeconds` |
 | ❌ 実行時になる | `^` `>>` `~` を使うループ、`string[]`・`Type[]`・`object[]`、文字列の連結、`List`・`Dictionary`・`FrozenDictionary`、`SearchValues.Create`、`Encoding`、`Lock`、`new Guid("…")`、`new DateTime(年, 月, 日)`、参照型のフィールドを持つシングルトン |
 
-- 焼き込まれる表と実行時になる値は**別のクラスに分ける**。同じクラスに置くと、表の読み出しにも確認が付く
+- 焼き込まれる表と実行時になる値は**別のクラスに分ける**。同じクラスに置くと、表の読み出しにも確認が付く(表を 1 回読むのが 1.04 → 1.23 ns、1.19 倍。JIT では Tier1 で確認が消えて差がない)→ [測定結果](../benchmarks/results/LAB-StaticPreinitialization.md)
 - 定数の表は `static ReadOnlySpan<int> Table => [1, 2, 3];` なら静的初期化子そのものが要らない
 
 ---

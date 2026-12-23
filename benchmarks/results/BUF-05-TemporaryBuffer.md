@@ -1,5 +1,38 @@
 # BUF-05: TemporaryBuffer
 
+## Per-thread scratch (2026-12-23, HX 370)
+
+- Verdict: **adopted** - for several scratch buffers at once, carve them from one per-thread buffer and reset the position
+  at the end of the scope, or rent once from the pool and slice
+- Three buffers of 4,096 bytes: three `ArrayPool` rents 55.39 ns, one rent sliced 8.30 ns (0.15x), per-thread scratch
+  6.13 ns (0.11x). At 256 bytes: 55.49 / 8.48 / 6.27 ns
+- The scope is a `ref struct` that remembers the start position, so nested scopes work (`Verify()` checks it)
+
+### ThreadScratchBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method             | Size | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | Code Size | Allocated | Alloc Ratio |
+|------------------- |----- |----------:|----------:|----------:|----------:|----------:|----------:|------:|----------:|----------:|------------:|
+| **ArrayPoolThree**     | **256**  | **55.493 ns** | **0.8538 ns** | **1.2779 ns** | **53.804 ns** | **57.712 ns** | **57.213 ns** |  **1.00** |   **5,394 B** |         **-** |          **NA** |
+| ArrayPoolOne       | 256  |  8.480 ns | 0.1529 ns | 0.2289 ns |  8.163 ns |  9.020 ns |  8.764 ns |  0.15 |   5,322 B |         - |          NA |
+| ThreadScratchThree | 256  |  6.269 ns | 0.0876 ns | 0.1256 ns |  6.098 ns |  6.592 ns |  6.430 ns |  0.11 |   1,210 B |         - |          NA |
+|                    |      |           |           |           |           |           |           |       |           |           |             |
+| **ArrayPoolThree**     | **4096** | **55.391 ns** | **0.1576 ns** | **0.2310 ns** | **54.892 ns** | **55.878 ns** | **55.697 ns** |  **1.00** |   **5,571 B** |         **-** |          **NA** |
+| ArrayPoolOne       | 4096 |  8.304 ns | 0.0620 ns | 0.0909 ns |  8.118 ns |  8.533 ns |  8.379 ns |  0.15 |   5,499 B |         - |          NA |
+| ThreadScratchThree | 4096 |  6.134 ns | 0.0462 ns | 0.0677 ns |  6.001 ns |  6.240 ns |  6.206 ns |  0.11 |   1,210 B |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged - adopted. The pool path is still 0.12x of `new byte[4096]` on net11 (6.83 vs 58.1 ns)

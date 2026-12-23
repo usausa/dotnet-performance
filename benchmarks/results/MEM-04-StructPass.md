@@ -1,5 +1,102 @@
 # MEM-04: Struct argument passing (by value vs in)
 
+## Type-argument struct in a readonly field (2026-12-23, HX 370)
+
+- Verdict: **adopted for 64-byte structs** - a non-inlined call on a type-argument struct held in a `readonly` field takes
+  a defensive copy; `Unsafe.AsRef(in field)` or a non-readonly field avoids it. 16-byte structs show no consistent
+  difference; inlined calls overlap
+- Per-launch medians across three JIT runs (6 launches): `MutableCall64` 1.653 / 1.650 / 1.643 / 1.642 / 1.627 / 1.828,
+  `ReadonlyCall64` 1.682 / 4.171 / 1.958 / 1.967 / 1.649 / 4.162 ns. `ReadonlyAsRefCall64` 1.649 and 1.640 ns.
+  Code 94 → 117 B
+- `MutableCall16` 1.911 / 1.934 / 1.708 / 1.964 / 1.632 / 1.919, `ReadonlyCall16` 1.651 / 1.668 / 2.005 / 2.005 / 1.634 /
+  1.633 ns: the order changes per launch. Code 87 → 97 B
+- NativeAOT: Call16 1.653 → 1.664, Call64 1.845 → 1.886, AsRef 1.841 ns
+- The first run's `ReadonlyCall64` has StdDev 44 % (launch 1 at 1.68 ns, launch 2 at 4.17 ns); the second run is the
+  re-measure
+
+### StrategyFieldBenchmark (first run)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method              | Mean     | Error     | StdDev    | Median   | Min       | Max      | P90      | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|-------------------- |---------:|----------:|----------:|---------:|----------:|---------:|---------:|------:|--------:|----------:|----------:|------------:|
+| MutableInline64     | 1.136 ns | 0.0542 ns | 0.0811 ns | 1.161 ns | 0.9829 ns | 1.221 ns | 1.214 ns |  1.00 |    0.00 |      78 B |         - |          NA |
+| ReadonlyInline64    | 1.166 ns | 0.0311 ns | 0.0465 ns | 1.180 ns | 1.0738 ns | 1.221 ns | 1.217 ns |  1.03 |    0.09 |      79 B |         - |          NA |
+| MutableCall16       | 1.921 ns | 0.0184 ns | 0.0263 ns | 1.928 ns | 1.8589 ns | 1.961 ns | 1.951 ns |  1.70 |    0.13 |      87 B |         - |          NA |
+| ReadonlyCall16      | 1.663 ns | 0.0117 ns | 0.0172 ns | 1.657 ns | 1.6365 ns | 1.698 ns | 1.688 ns |  1.47 |    0.11 |      97 B |         - |          NA |
+| MutableCall64       | 1.655 ns | 0.0119 ns | 0.0174 ns | 1.653 ns | 1.6328 ns | 1.702 ns | 1.679 ns |  1.46 |    0.11 |      94 B |         - |          NA |
+| ReadonlyCall64      | 2.840 ns | 0.8797 ns | 1.2617 ns | 1.711 ns | 1.6609 ns | 4.182 ns | 4.178 ns |  2.51 |    1.12 |     117 B |         - |          NA |
+| ReadonlyAsRefCall64 | 1.649 ns | 0.0050 ns | 0.0067 ns | 1.648 ns | 1.6362 ns | 1.666 ns | 1.655 ns |  1.46 |    0.11 |      94 B |         - |          NA |
+
+### StrategyFieldBenchmark (second run)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80.48 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method              | Mean     | Error     | StdDev    | Min       | Max      | P90      | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|-------------------- |---------:|----------:|----------:|----------:|---------:|---------:|------:|--------:|----------:|----------:|------------:|
+| MutableInline64     | 1.157 ns | 0.0892 ns | 0.1335 ns | 0.8217 ns | 1.223 ns | 1.221 ns |  1.00 |    0.00 |      78 B |         - |          NA |
+| ReadonlyInline64    | 1.202 ns | 0.0116 ns | 0.0163 ns | 1.1717 ns | 1.233 ns | 1.220 ns |  1.06 |    0.16 |      79 B |         - |          NA |
+| MutableCall16       | 1.822 ns | 0.0912 ns | 0.1336 ns | 1.6358 ns | 2.025 ns | 1.989 ns |  1.60 |    0.26 |      87 B |         - |          NA |
+| ReadonlyCall16      | 2.005 ns | 0.0140 ns | 0.0210 ns | 1.9568 ns | 2.036 ns | 2.031 ns |  1.76 |    0.26 |      97 B |         - |          NA |
+| MutableCall64       | 1.643 ns | 0.0066 ns | 0.0099 ns | 1.6283 ns | 1.666 ns | 1.658 ns |  1.45 |    0.21 |      94 B |         - |          NA |
+| ReadonlyCall64      | 1.958 ns | 0.0189 ns | 0.0277 ns | 1.8953 ns | 2.013 ns | 1.993 ns |  1.72 |    0.25 |     117 B |         - |          NA |
+| ReadonlyAsRefCall64 | 1.640 ns | 0.0079 ns | 0.0116 ns | 1.6247 ns | 1.669 ns | 1.654 ns |  1.44 |    0.21 |      94 B |         - |          NA |
+
+### StrategyFieldBenchmark (JIT / NativeAOT)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.4 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  NativeAOT 11.0      : .NET 11.0.0, X64 NativeAOT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method              | Job                 | Runtime        | Mean     | Error     | StdDev    | Median   | Min       | Max      | P90      | Ratio | RatioSD | Allocated | Alloc Ratio |
+|-------------------- |-------------------- |--------------- |---------:|----------:|----------:|---------:|----------:|---------:|---------:|------:|--------:|----------:|------------:|
+| MutableInline64     | MediumRun-.NET 11.0 | .NET 11.0      | 1.055 ns | 0.0420 ns | 0.0615 ns | 1.057 ns | 0.9135 ns | 1.178 ns | 1.130 ns |  1.00 |    0.00 |         - |          NA |
+| ReadonlyInline64    | MediumRun-.NET 11.0 | .NET 11.0      | 1.077 ns | 0.0304 ns | 0.0455 ns | 1.087 ns | 0.9512 ns | 1.167 ns | 1.122 ns |  1.02 |    0.07 |         - |          NA |
+| MutableCall16       | MediumRun-.NET 11.0 | .NET 11.0      | 1.777 ns | 0.0992 ns | 0.1423 ns | 1.829 ns | 1.6152 ns | 1.963 ns | 1.934 ns |  1.69 |    0.17 |         - |          NA |
+| ReadonlyCall16      | MediumRun-.NET 11.0 | .NET 11.0      | 1.633 ns | 0.0042 ns | 0.0062 ns | 1.633 ns | 1.6211 ns | 1.643 ns | 1.641 ns |  1.55 |    0.09 |         - |          NA |
+| MutableCall64       | MediumRun-.NET 11.0 | .NET 11.0      | 1.725 ns | 0.0714 ns | 0.1068 ns | 1.682 ns | 1.6166 ns | 1.922 ns | 1.861 ns |  1.64 |    0.14 |         - |          NA |
+| ReadonlyCall64      | MediumRun-.NET 11.0 | .NET 11.0      | 2.951 ns | 0.9134 ns | 1.2805 ns | 4.144 ns | 1.6398 ns | 4.179 ns | 4.169 ns |  2.81 |    1.21 |         - |          NA |
+| ReadonlyAsRefCall64 | MediumRun-.NET 11.0 | .NET 11.0      | 1.628 ns | 0.0069 ns | 0.0102 ns | 1.624 ns | 1.6173 ns | 1.651 ns | 1.645 ns |  1.55 |    0.09 |         - |          NA |
+|                     |                     |                |          |           |           |          |           |          |          |       |         |           |             |
+| MutableInline64     | NativeAOT 11.0      | NativeAOT 11.0 | 1.030 ns | 0.0052 ns | 0.0078 ns | 1.029 ns | 1.0193 ns | 1.047 ns | 1.041 ns |  1.00 |    0.00 |         - |          NA |
+| ReadonlyInline64    | NativeAOT 11.0      | NativeAOT 11.0 | 1.022 ns | 0.0039 ns | 0.0057 ns | 1.021 ns | 1.0145 ns | 1.034 ns | 1.029 ns |  0.99 |    0.01 |         - |          NA |
+| MutableCall16       | NativeAOT 11.0      | NativeAOT 11.0 | 1.653 ns | 0.0060 ns | 0.0080 ns | 1.653 ns | 1.6429 ns | 1.681 ns | 1.661 ns |  1.61 |    0.01 |         - |          NA |
+| ReadonlyCall16      | NativeAOT 11.0      | NativeAOT 11.0 | 1.664 ns | 0.0030 ns | 0.0041 ns | 1.665 ns | 1.6555 ns | 1.669 ns | 1.668 ns |  1.62 |    0.01 |         - |          NA |
+| MutableCall64       | NativeAOT 11.0      | NativeAOT 11.0 | 1.845 ns | 0.0043 ns | 0.0065 ns | 1.847 ns | 1.8337 ns | 1.856 ns | 1.853 ns |  1.79 |    0.01 |         - |          NA |
+| ReadonlyCall64      | NativeAOT 11.0      | NativeAOT 11.0 | 1.886 ns | 0.0054 ns | 0.0081 ns | 1.884 ns | 1.8746 ns | 1.904 ns | 1.897 ns |  1.83 |    0.02 |         - |          NA |
+| ReadonlyAsRefCall64 | NativeAOT 11.0      | NativeAOT 11.0 | 1.841 ns | 0.0034 ns | 0.0048 ns | 1.841 ns | 1.8316 ns | 1.852 ns | 1.847 ns |  1.79 |    0.01 |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged - adopted. `in` stays at 1.0-1.4 ns at every size on both generations, while by-value at 256 B costs 3.0-4.1 ns

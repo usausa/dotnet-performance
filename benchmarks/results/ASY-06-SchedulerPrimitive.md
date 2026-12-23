@@ -1,5 +1,35 @@
 # ASY-06: Scheduler primitives (Timer per job vs single-loop TCS wakeup)
 
+## Waiting in the loop (2026-12-22, HX 370)
+
+- Verdict: **adopted** - `WaitAsync` instead of `Task.WhenAny` + `Task.Delay`, and a reused timer behind an
+  `IValueTaskSource<bool>` when the loop is woken often; a timed `SemaphoreSlim.WaitAsync` is not used
+- Each wait is signaled before it is awaited, so thread hops are not part of the numbers
+- `WhenAny` + `Delay` 449.3 ns / 896 B, `WaitAsync` 70.3 ns / 264 B (0.16x), `SemaphoreSlim.WaitAsync` 469.6 ns / 720 B
+  (1.05x), reused timer 53.7 ns / 0 B (0.12x). All intervals are disjoint from the baseline
+
+### SchedulerWaitBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.19 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Mean      | Error    | StdDev    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Gen0   | Allocated | Alloc Ratio |
+|-------------- |----------:|---------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|-------:|----------:|------------:|
+| WhenAnyDelay  | 449.31 ns | 4.726 ns |  6.928 ns | 438.33 ns | 468.42 ns | 458.12 ns |  1.00 |    0.00 |  21,144 B | 0.1078 |     896 B |        1.00 |
+| WaitAsync     |  70.30 ns | 0.325 ns |  0.487 ns |  69.55 ns |  71.42 ns |  70.96 ns |  0.16 |    0.00 |  14,947 B | 0.0315 |     264 B |        0.29 |
+| SemaphoreWait | 469.61 ns | 9.591 ns | 14.059 ns | 445.08 ns | 512.21 ns | 486.84 ns |  1.05 |    0.03 |  14,017 B | 0.0863 |     720 B |        0.80 |
+| ReusedTimer   |  53.68 ns | 0.197 ns |  0.295 ns |  53.18 ns |  54.43 ns |  53.95 ns |  0.12 |    0.00 |   5,681 B |      - |         - |        0.00 |
+
 ## net11 / net10 re-verification (2026-11-19, HX 370)
 
 - Verdict: unchanged - adopted. TCS swap + notify is 0.50x of a Timer per job on net10 and 0.52x on net11 (17.98 vs 34.41 ns)

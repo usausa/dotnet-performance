@@ -106,7 +106,7 @@ internal static class OrderJson
 
 **実測の裏付け:** 毎回組み立て 57.0 ns + 760 B → 辞書キャッシュ 2.7 ns → **ジェネリック static 読み 〜0 ns(計測分解能以下)/ コードサイズ 6 B**。生成コードは最速の形(static 読み)をさらに const へ倒せる → [TYP-06-StaticArtifact.md](../benchmarks/results/TYP-06-StaticArtifact.md)
 
-**注意:** ジェネリック型引数に依存する成果物は `static class Cache<T>` 形(TYP-04 / TYP-06)で生成する。型初期化子で例外を出さない設計にする。
+**注意:** ジェネリック型引数に依存する成果物は `static class Cache<T>` 形(TYP-04 / TYP-06)で生成する。型初期化子で例外を出さない設計にする。**型の初期化子に置くのは最初に要るもの(`Instance` など)だけにし、残りの表は入れ子の型へ分ける**。入れ子の型の初期化子は、その表を初めて読むまで走らない。36 型を登録するだけの起動で、表を同じ型に置く形 2.87 ms → 入れ子の型 1.35 ms(0.47 倍、新しいプロセス 30 回の平均)。NativeAOT では 37.0 → 14.7 µs(0.40 倍、30 回の中央値) → [LAB-TypeInitGranularity.md](../benchmarks/results/LAB-TypeInitGranularity.md)
 
 ---
 
@@ -213,7 +213,7 @@ return string.Create(length, state, static (span, s) => { /* CopyTo の列 */ })
 - 固定書式のテーブル化 → [TXT-01-Utf8DateTimeFormatter.md](../benchmarks/results/TXT-01-Utf8DateTimeFormatter.md)
 - **手書きの桁詰めループを生成してはいけない**(`TryFormat` の 2.5〜4.8 倍遅い、R-16)→ [TXT-09-FixedFieldFormat.md](../benchmarks/results/TXT-09-FixedFieldFormat.md)
 
-**注意:** 逐次書き込みの受け皿は `IBufferWriter<T>`(BUF-02)か Span 直書き(SEQ-02)を生成の既定にする。
+**注意:** 逐次書き込みの受け皿は `IBufferWriter<T>`(BUF-02)か Span 直書き(SEQ-02)を生成の既定にする。メンバーを順に処理する書き出しが何種類もあるなら、メンバーの並びだけを `Accept<TVisitor>(ref TVisitor)` として生成し、処理は構造体のビジターにする(JIT で手書きと同じ、値を `object` で返す取得関数の表の 0.10 倍。GEN-04)。
 
 ---
 

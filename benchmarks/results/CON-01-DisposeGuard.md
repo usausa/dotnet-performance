@@ -1,5 +1,53 @@
 # CON-01: Interlocked one-shot guard (dispose / init)
 
+## Reading before the exchange (2026-12-22, HX 370)
+
+- Verdict: **adopted** - when a guard keeps being hit after the work is done, read it with `Volatile.Read` and
+  enter `Interlocked` only when the value has to change
+- The variable already holds the target value in every iteration
+- One thread: 3.914 → 0.224 ns (0.06x). Four threads on the same variable: 30.999 → 0.470 ns (0.02x).
+  Intervals are disjoint in both
+
+### ConditionalExchangeBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.19 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method             | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | Code Size | Allocated | Alloc Ratio |
+|------------------- |----------:|----------:|----------:|----------:|----------:|----------:|------:|----------:|----------:|------------:|
+| AlwaysExchange     | 3.9137 ns | 0.0096 ns | 0.0131 ns | 3.9031 ns | 3.9471 ns | 3.9371 ns |  1.00 |      23 B |         - |          NA |
+| ReadBeforeExchange | 0.2235 ns | 0.0029 ns | 0.0044 ns | 0.2181 ns | 0.2320 ns | 0.2292 ns |  0.06 |      38 B |         - |          NA |
+
+### ConditionalExchangeContendedBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 81.19 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method             | Workers | Mean       | Error     | StdDev    | Min        | Max        | P90        | Ratio | Code Size | Gen0   | Allocated | Alloc Ratio |
+|------------------- |-------- |-----------:|----------:|----------:|-----------:|-----------:|-----------:|------:|----------:|-------:|----------:|------------:|
+| AlwaysExchange     | 4       | 30.9987 ns | 0.3447 ns | 0.4832 ns | 30.1352 ns | 32.0859 ns | 31.5599 ns |  1.00 |   8,561 B |      - |         - |          NA |
+| ReadBeforeExchange | 4       |  0.4698 ns | 0.0033 ns | 0.0049 ns |  0.4598 ns |  0.4809 ns |  0.4751 ns |  0.02 |   9,032 B | 0.0000 |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged - Interlocked 3.91-4.00 ns against `Lock` 8.72 ns (2.2x) on net11, identical to net10

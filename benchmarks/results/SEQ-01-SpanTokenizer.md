@@ -1,5 +1,34 @@
 # SEQ-01: SpanTokenizer
 
+## Line and column only on error (2026-12-23, HX 370)
+
+- Verdict: **adopted** - keep only the offset while reading and compute line and column when reporting an error
+- 100 lines with 8 leading spaces each: counting while reading 1,328 ns / 254 B of code, offset only 1,277 ns / 219 B
+  (0.96x, disjoint), offset only with `IndexOfAnyExcept` for the spaces 3,120 ns (2.35x)
+- Computing line and column once for the last offset with `Count` and `LastIndexOf`: 26.6 ns
+
+### ErrorPositionBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method               | Mean        | Error     | StdDev    | Min         | Max         | P90         | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|--------------------- |------------:|----------:|----------:|------------:|------------:|------------:|------:|--------:|----------:|----------:|------------:|
+| TrackWhileReading    | 1,327.61 ns | 11.312 ns | 16.582 ns | 1,306.37 ns | 1,372.75 ns | 1,345.37 ns |  1.00 |    0.00 |     254 B |         - |          NA |
+| OffsetOnly           | 1,277.45 ns | 12.556 ns | 17.602 ns | 1,251.24 ns | 1,314.42 ns | 1,295.81 ns |  0.96 |    0.02 |     219 B |         - |          NA |
+| OffsetOnlyWithSearch | 3,120.11 ns |  7.584 ns | 10.632 ns | 3,101.69 ns | 3,139.74 ns | 3,134.43 ns |  2.35 |    0.03 |   1,941 B |         - |          NA |
+| LocateOnce           |    26.62 ns |  0.260 ns |  0.389 ns |    25.81 ns |    27.45 ns |    27.22 ns |  0.02 |    0.00 |   1,395 B |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged - zero allocation always; the time win stays limited to short inputs

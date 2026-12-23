@@ -471,7 +471,7 @@ dotnet publish -r win-x64 -c Release -p:IlcVerboseLogging=true | Select-String "
 | ✅ Baked in | Arrays of numbers, enums or reference-free structs (up to 8,192 elements), tables built in loops with `+` `*` `/` `%` `<<`, singletons without reference-type fields, `static` lambdas, `typeof(X)`, `TimeSpan.FromSeconds` |
 | ❌ At run time | Loops using `^` `>>` `~`, `string[]` / `Type[]` / `object[]`, string concatenation, `List` / `Dictionary` / `FrozenDictionary`, `SearchValues.Create`, `Encoding`, `Lock`, `new Guid("…")`, `new DateTime(year, month, day)`, singletons with a reference-type field |
 
-- Keep tables that bake in and values that do not in **separate classes**. In one class, reading the table carries the check too
+- Keep tables that bake in and values that do not in **separate classes**. In one class, reading the table carries the check too (one table read goes 1.04 → 1.23 ns, 1.19x; under the JIT the check is gone at Tier1 and there is no difference) → [Results](../benchmarks/results/LAB-StaticPreinitialization.md)
 - A constant table written as `static ReadOnlySpan<int> Table => [1, 2, 3];` needs no static initializer at all
 
 ---

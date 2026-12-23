@@ -214,7 +214,7 @@ A u8 literal does have the advantage that the table address becomes a link-time 
 
 🎯 **Intent:** Mark fields readonly to draw out JIT constant folding and devirtualization.
 
-📉 **Measured — why it is rejected:** Where the call is inlined, the difference with or without readonly is unmeasurable (all variants 0.006–0.016ns). **Generated code check (JitDisasm): reading a readonly field and a normal field both compile to `mov eax, [rcx+offset]; ret` (4 bytes), identical apart from the offset — confirmed no difference** (instance readonly contributes nothing to JIT optimization).
+📉 **Measured — why it is rejected:** Where the call is inlined, the difference with or without readonly is unmeasurable (all variants 0.006–0.016ns). **Generated code check (JitDisasm): reading a readonly field and a normal field both compile to `mov eax, [rcx+offset]; ret` (4 bytes), identical apart from the offset — confirmed no difference** (instance readonly contributes nothing to JIT optimization). This "no difference" holds when the call inlines or the struct is small (16 bytes). Calling a 64-byte type-argument struct without inlining makes `readonly` slower through the defensive copy, 1.63-1.83 → 1.65-4.17 ns ([MEM-04](../README.md)).
 
 ✅ **Do this instead:** Apply readonly as a statement of design intent (immutability). For performance, use forms with demonstrated effect: sealed (DSP-01), or static readonly fields the JIT turns into constants (the token constants in TXT-04, for example).
 
@@ -378,7 +378,7 @@ Most of the gap is the hash function. `Dictionary` uses a non-randomized string 
 
 The article's 3.8x comes from its `Dictionary` baseline (18.6 us per 1024 lookups); `Dictionary` does the same work in 3.9 us here (5.7-7.8 us even on x86-64-v3). **The baseline being compared against was the outlier.**
 
-✅ **Do this instead:** Keep `Dictionary<TKey, TValue>` for general keys. For name resolution over a known key set use COL-04 (sampling hash, 0.60-0.62x of `Dictionary`); for `Type` keys use TYP-01. Hand-roll a table only when it has been measured to beat `Dictionary` on a specific key distribution. With string keys, a small win in layout is lost to `Dictionary`'s non-randomized hash.
+✅ **Do this instead:** Keep `Dictionary<TKey, TValue>` for general keys. This rejection is about string keys: for sparse int keys looked up mostly as hits, a hand-written linear-probing table hits at 0.47-0.57x (misses are 1.06-1.07x from 256 entries; COL-04). For name resolution over a known key set use COL-04 (sampling hash, 0.60-0.62x of `Dictionary`); for `Type` keys use TYP-01. Hand-roll a table only when it has been measured to beat `Dictionary` on a specific key distribution. With string keys, a small win in layout is lost to `Dictionary`'s non-randomized hash.
 
 🔗 **Measurement:** [LAB-HashTableDesign.md](../benchmarks/results/LAB-HashTableDesign.md)
 

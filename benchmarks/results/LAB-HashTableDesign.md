@@ -1,5 +1,53 @@
 # LAB: ankerl::unordered_dense layout vs Dictionary<string, int> (1024 keys)
 
+## Sparse int keys (2026-12-23, HX 370)
+
+- Verdict: **adopted with a condition** - a linear-probing table twice the entry count, indexed by multiply-shift, hits at
+  0.47-0.57x of `Dictionary<int, int>`; misses are faster only at 16 entries
+- Hits (16 / 256 / 4,096): `Dictionary` 1.564 / 1.509 / 1.837, `FrozenDictionary` 1.441 / 1.441 / 1.730, linear probe
+  0.732 / 0.861 / 0.897 ns
+- Misses: `Dictionary` 1.220 / 1.102 / 1.217, `FrozenDictionary` 1.241 / 1.279 / 1.402, linear probe 0.956 / 1.179 /
+  1.291 ns. `FrozenDictionary` misses are slower than `Dictionary` from 256 entries (16 overlaps)
+- The string-key rejection of R-22 below is unchanged
+
+### IntKeyTableBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method          | Count | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|---------------- |------ |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|----------:|------------:|
+| **DictionaryHit**   | **16**    | **1.5644 ns** | **0.0169 ns** | **0.0237 ns** | **1.5581 ns** | **1.5270 ns** | **1.6159 ns** | **1.5946 ns** |  **1.00** |    **0.00** |     **429 B** |         **-** |          **NA** |
+| FrozenHit       | 16    | 1.4412 ns | 0.0173 ns | 0.0253 ns | 1.4272 ns | 1.4155 ns | 1.4992 ns | 1.4844 ns |  0.92 |    0.02 |     285 B |         - |          NA |
+| LinearProbeHit  | 16    | 0.7324 ns | 0.0032 ns | 0.0047 ns | 0.7317 ns | 0.7255 ns | 0.7429 ns | 0.7386 ns |  0.47 |    0.01 |     153 B |         - |          NA |
+| DictionaryMiss  | 16    | 1.2203 ns | 0.0190 ns | 0.0285 ns | 1.2172 ns | 1.1805 ns | 1.2872 ns | 1.2608 ns |  0.78 |    0.02 |     429 B |         - |          NA |
+| FrozenMiss      | 16    | 1.2410 ns | 0.0102 ns | 0.0153 ns | 1.2446 ns | 1.2164 ns | 1.2733 ns | 1.2579 ns |  0.79 |    0.02 |     312 B |         - |          NA |
+| LinearProbeMiss | 16    | 0.9562 ns | 0.0311 ns | 0.0425 ns | 0.9383 ns | 0.9249 ns | 1.0938 ns | 1.0145 ns |  0.61 |    0.03 |     160 B |         - |          NA |
+|                 |       |           |           |           |           |           |           |           |       |         |           |           |             |
+| **DictionaryHit**   | **256**   | **1.5092 ns** | **0.0067 ns** | **0.0096 ns** | **1.5081 ns** | **1.4966 ns** | **1.5324 ns** | **1.5196 ns** |  **1.00** |    **0.00** |     **429 B** |         **-** |          **NA** |
+| FrozenHit       | 256   | 1.4409 ns | 0.0311 ns | 0.0456 ns | 1.4314 ns | 1.3696 ns | 1.5030 ns | 1.4985 ns |  0.95 |    0.03 |     279 B |         - |          NA |
+| LinearProbeHit  | 256   | 0.8610 ns | 0.0238 ns | 0.0349 ns | 0.8521 ns | 0.8284 ns | 0.9668 ns | 0.8990 ns |  0.57 |    0.02 |     153 B |         - |          NA |
+| DictionaryMiss  | 256   | 1.1018 ns | 0.0126 ns | 0.0173 ns | 1.0987 ns | 1.0760 ns | 1.1343 ns | 1.1267 ns |  0.73 |    0.01 |     429 B |         - |          NA |
+| FrozenMiss      | 256   | 1.2788 ns | 0.0228 ns | 0.0319 ns | 1.2792 ns | 1.2196 ns | 1.3523 ns | 1.3118 ns |  0.85 |    0.02 |     309 B |         - |          NA |
+| LinearProbeMiss | 256   | 1.1790 ns | 0.0046 ns | 0.0066 ns | 1.1773 ns | 1.1700 ns | 1.1973 ns | 1.1859 ns |  0.78 |    0.01 |     160 B |         - |          NA |
+|                 |       |           |           |           |           |           |           |           |       |         |           |           |             |
+| **DictionaryHit**   | **4096**  | **1.8365 ns** | **0.0322 ns** | **0.0472 ns** | **1.8240 ns** | **1.7862 ns** | **1.9937 ns** | **1.8659 ns** |  **1.00** |    **0.00** |     **429 B** |         **-** |          **NA** |
+| FrozenHit       | 4096  | 1.7300 ns | 0.0134 ns | 0.0196 ns | 1.7234 ns | 1.7006 ns | 1.7899 ns | 1.7579 ns |  0.94 |    0.02 |     279 B |         - |          NA |
+| LinearProbeHit  | 4096  | 0.8969 ns | 0.0065 ns | 0.0094 ns | 0.8954 ns | 0.8818 ns | 0.9169 ns | 0.9110 ns |  0.49 |    0.01 |     153 B |         - |          NA |
+| DictionaryMiss  | 4096  | 1.2167 ns | 0.0123 ns | 0.0185 ns | 1.2151 ns | 1.1829 ns | 1.2596 ns | 1.2439 ns |  0.66 |    0.02 |     429 B |         - |          NA |
+| FrozenMiss      | 4096  | 1.4019 ns | 0.0107 ns | 0.0157 ns | 1.4023 ns | 1.3689 ns | 1.4402 ns | 1.4214 ns |  0.76 |    0.02 |     312 B |         - |          NA |
+| LinearProbeMiss | 4096  | 1.2912 ns | 0.0138 ns | 0.0206 ns | 1.2887 ns | 1.2575 ns | 1.3386 ns | 1.3206 ns |  0.70 |    0.02 |     160 B |         - |          NA |
+
 ## Same randomized hash (2026-12-01, HX 370)
 
 - Verdict: unchanged - not adopted (R-22), but the reason changes. `DictionaryOrdinalHit` passed

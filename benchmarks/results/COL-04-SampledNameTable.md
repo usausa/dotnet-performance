@@ -1,5 +1,91 @@
 # BIT-01 / COL-04: SampledNameTable
 
+## Multiply-shift index (2026-12-23, HX 370)
+
+- Verdict: **adopted** - `SampledNameTable` now selects the bucket by multiply-shift instead of the low-bit mask. Hits are
+  no slower than the mask for any name set, and misses are faster for all four
+- Bucket index on the skew benchmark (hit / miss, mask → multiply-shift): `Column` 32 names 112.8 → 108.1 / 144.0 → 138.0,
+  64 names 370.9 → 371.2 (overlap) / 424.2 → 360.2, 128 names 1,021 → 881.7 / 1,136 → 662.6, 32 business names
+  104.0 → 99.3 / 78.9 → 47.5 ns
+- Numbered names: from 64 names `Dictionary` is faster than either index (hit 294.3 ns against 370.9 / 371.2 ns at 64,
+  583.0 against 1,021 / 881.7 ns at 128)
+- `SampledNameTableBenchmark` after the change: 0.64x / 0.62x / 0.69x of `Dictionary` at 4 / 16 / 32 names (the
+  2026-11-19 run with the mask: 0.62x / 0.61x / 0.75x)
+
+### SampledHashSkewBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method            | Names      | Mean        | Error     | StdDev    | Min         | Max         | P90         | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|------------------ |----------- |------------:|----------:|----------:|------------:|------------:|------------:|------:|--------:|----------:|----------:|------------:|
+| **DictionaryHit**     | **Column32**   |   **150.09 ns** |  **1.119 ns** |  **1.675 ns** |   **147.31 ns** |   **152.85 ns** |   **152.10 ns** |  **1.00** |    **0.00** |   **1,137 B** |         **-** |          **NA** |
+| MaskHit           | Column32   |   112.82 ns |  0.937 ns |  1.374 ns |   109.95 ns |   115.44 ns |   114.46 ns |  0.75 |    0.01 |     751 B |         - |          NA |
+| MultiplyShiftHit  | Column32   |   108.14 ns |  0.658 ns |  0.964 ns |   106.35 ns |   110.18 ns |   109.39 ns |  0.72 |    0.01 |     762 B |         - |          NA |
+| DictionaryMiss    | Column32   |    94.05 ns |  0.848 ns |  1.243 ns |    91.13 ns |    95.83 ns |    95.64 ns |  0.63 |    0.01 |     459 B |         - |          NA |
+| MaskMiss          | Column32   |   143.96 ns |  1.249 ns |  1.831 ns |   140.73 ns |   148.59 ns |   146.64 ns |  0.96 |    0.02 |     747 B |         - |          NA |
+| MultiplyShiftMiss | Column32   |   138.03 ns |  1.653 ns |  2.371 ns |   134.40 ns |   142.22 ns |   140.95 ns |  0.92 |    0.02 |     770 B |         - |          NA |
+|                   |            |             |           |           |             |             |             |       |         |           |           |             |
+| **DictionaryHit**     | **Column64**   |   **294.28 ns** |  **1.659 ns** |  **2.484 ns** |   **291.06 ns** |   **299.81 ns** |   **297.98 ns** |  **1.00** |    **0.00** |   **1,122 B** |         **-** |          **NA** |
+| MaskHit           | Column64   |   370.87 ns |  4.065 ns |  5.830 ns |   360.76 ns |   382.80 ns |   379.01 ns |  1.26 |    0.02 |     749 B |         - |          NA |
+| MultiplyShiftHit  | Column64   |   371.24 ns |  2.964 ns |  4.251 ns |   366.64 ns |   384.06 ns |   376.04 ns |  1.26 |    0.02 |     774 B |         - |          NA |
+| DictionaryMiss    | Column64   |   181.38 ns |  1.306 ns |  1.915 ns |   179.38 ns |   186.85 ns |   184.28 ns |  0.62 |    0.01 |     459 B |         - |          NA |
+| MaskMiss          | Column64   |   424.24 ns |  4.107 ns |  6.020 ns |   414.16 ns |   443.42 ns |   430.16 ns |  1.44 |    0.02 |     747 B |         - |          NA |
+| MultiplyShiftMiss | Column64   |   360.22 ns |  2.165 ns |  3.240 ns |   355.72 ns |   366.52 ns |   364.28 ns |  1.22 |    0.01 |     759 B |         - |          NA |
+|                   |            |             |           |           |             |             |             |       |         |           |           |             |
+| **DictionaryHit**     | **Column128**  |   **583.02 ns** |  **3.206 ns** |  **4.799 ns** |   **575.16 ns** |   **592.83 ns** |   **589.71 ns** |  **1.00** |    **0.00** |   **1,132 B** |         **-** |          **NA** |
+| MaskHit           | Column128  | 1,020.73 ns |  8.857 ns | 13.257 ns |   998.22 ns | 1,049.33 ns | 1,036.42 ns |  1.75 |    0.03 |     785 B |         - |          NA |
+| MultiplyShiftHit  | Column128  |   881.66 ns |  8.839 ns | 12.955 ns |   861.34 ns |   914.32 ns |   897.87 ns |  1.51 |    0.03 |     755 B |         - |          NA |
+| DictionaryMiss    | Column128  |   376.18 ns |  3.265 ns |  4.577 ns |   369.78 ns |   386.99 ns |   382.39 ns |  0.65 |    0.01 |     458 B |         - |          NA |
+| MaskMiss          | Column128  | 1,136.03 ns | 19.953 ns | 29.248 ns | 1,087.03 ns | 1,182.20 ns | 1,168.79 ns |  1.95 |    0.05 |     725 B |         - |          NA |
+| MultiplyShiftMiss | Column128  |   662.60 ns |  3.883 ns |  5.813 ns |   650.41 ns |   672.91 ns |   670.79 ns |  1.14 |    0.01 |     768 B |         - |          NA |
+|                   |            |             |           |           |             |             |             |       |         |           |           |             |
+| **DictionaryHit**     | **Business32** |   **160.09 ns** |  **1.599 ns** |  **2.293 ns** |   **155.52 ns** |   **165.34 ns** |   **163.92 ns** |  **1.00** |    **0.00** |   **1,146 B** |         **-** |          **NA** |
+| MaskHit           | Business32 |   104.02 ns |  0.657 ns |  0.942 ns |   102.40 ns |   106.25 ns |   105.09 ns |  0.65 |    0.01 |     730 B |         - |          NA |
+| MultiplyShiftHit  | Business32 |    99.32 ns |  1.121 ns |  1.644 ns |    97.24 ns |   102.55 ns |   101.60 ns |  0.62 |    0.01 |     754 B |         - |          NA |
+| DictionaryMiss    | Business32 |   107.24 ns |  0.869 ns |  1.247 ns |   105.15 ns |   110.46 ns |   108.39 ns |  0.67 |    0.01 |     459 B |         - |          NA |
+| MaskMiss          | Business32 |    78.94 ns |  1.029 ns |  1.540 ns |    76.51 ns |    82.43 ns |    81.20 ns |  0.49 |    0.01 |     723 B |         - |          NA |
+| MultiplyShiftMiss | Business32 |    47.46 ns |  0.132 ns |  0.189 ns |    47.15 ns |    47.79 ns |    47.69 ns |  0.30 |    0.00 |     723 B |         - |          NA |
+
+### SampledNameTableBenchmark (multiply-shift)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 80.48 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method           | Columns | Mean      | Error    | StdDev   | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|----------------- |-------- |----------:|---------:|---------:|----------:|----------:|----------:|------:|--------:|----------:|----------:|------------:|
+| **DictionaryLookup** | **4**       |  **19.99 ns** | **0.245 ns** | **0.343 ns** |  **19.60 ns** |  **21.17 ns** |  **20.43 ns** |  **1.00** |    **0.00** |   **1,150 B** |         **-** |          **NA** |
+| LinearScan       | 4       |  12.81 ns | 0.126 ns | 0.185 ns |  12.58 ns |  13.19 ns |  13.07 ns |  0.64 |    0.01 |     637 B |         - |          NA |
+| SampledHashTable | 4       |  12.76 ns | 0.101 ns | 0.142 ns |  12.58 ns |  13.18 ns |  12.90 ns |  0.64 |    0.01 |     748 B |         - |          NA |
+|                  |         |           |          |          |           |           |           |       |         |           |           |             |
+| **DictionaryLookup** | **16**      |  **77.08 ns** | **0.921 ns** | **1.379 ns** |  **75.49 ns** |  **81.37 ns** |  **78.88 ns** |  **1.00** |    **0.00** |   **1,164 B** |         **-** |          **NA** |
+| LinearScan       | 16      | 116.75 ns | 3.448 ns | 4.833 ns | 110.23 ns | 125.21 ns | 122.51 ns |  1.52 |    0.07 |     628 B |         - |          NA |
+| SampledHashTable | 16      |  47.89 ns | 0.571 ns | 0.819 ns |  46.80 ns |  49.58 ns |  48.96 ns |  0.62 |    0.01 |     749 B |         - |          NA |
+|                  |         |           |          |          |           |           |           |       |         |           |           |             |
+| **DictionaryLookup** | **32**      | **154.17 ns** | **2.459 ns** | **3.604 ns** | **150.13 ns** | **165.40 ns** | **158.95 ns** |  **1.00** |    **0.00** |   **1,152 B** |         **-** |          **NA** |
+| LinearScan       | 32      | 466.77 ns | 6.538 ns | 9.377 ns | 451.27 ns | 487.11 ns | 480.03 ns |  3.03 |    0.09 |     633 B |         - |          NA |
+| SampledHashTable | 32      | 106.05 ns | 0.358 ns | 0.536 ns | 105.17 ns | 106.98 ns | 106.69 ns |  0.69 |    0.02 |     763 B |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-19, HX 370)
 
 - Verdict: unchanged - adopted. String key: 0.62x / 0.61x / 0.75x of Dictionary at 4 / 16 / 32 names on both generations

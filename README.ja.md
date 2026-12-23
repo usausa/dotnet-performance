@@ -47,6 +47,7 @@
 | [MEM-04](#-mem-04-構造体引数の-in--ref-渡し戦略) | 構造体引数の in / ref 渡し | 大きな構造体の値コピー回避 | ✅ | [検証済](benchmarks/results/MEM-04-StructPass.md) |
 | [MEM-05](#-mem-05-struct-レイアウトの最適化サイズフィールド順) | struct レイアウトの最適化 | サイズ・フィールド順によるフットプリント削減 | ✅ | [検証済](benchmarks/results/MEM-05-StructLayout.md) |
 | [MEM-06](#-mem-06-配列の範囲演算子とスライスの作り分け) | 配列の範囲演算子の作り分け | `array[..n]` の確保を避けるスライス記法の選択 | ✅ | [検証済](benchmarks/results/MEM-06-ArrayRangeCopy.md) |
+| [MEM-07](#-mem-07-倍々コピーによる模様の塗り) | 倍々コピーによる模様の塗り | `Span.Fill` がベクトル化しない大きさの型を塗る | ✅ | [検証済](benchmarks/results/MEM-07-PatternFill.md) |
 | [STK-01](#-stk-01-ref-structスタック専用型) | ref struct(スタック専用型) | ヒープエスケープの型レベル禁止 | ✅ | [実装](src/PerformancePatterns/Txt/ValueStringBuilder.cs) |
 | [STK-02](#-stk-02-spant--readonlyspant-によるゼロコピーアクセス) | Span\<T\> / ReadOnlySpan\<T\> | ゼロコピーの型付きビュー | ✅ | [実装](src/PerformancePatterns/Seq/SpanTokenizer.cs) |
 | [STK-03](#-stk-03-struct-iterator-パターン) | struct iterator パターン | foreach の仮想呼び出し・ヒープ確保除去 | ✅ | [実装](src/PerformancePatterns/Seq/BatchExtensions.cs) |
@@ -66,6 +67,7 @@
 | [BUF-06](#-buf-06-gcallocateuninitializedarray-によるゼロ初期化スキップ) | GC.AllocateUninitializedArray | 大配列確保のゼロ初期化スキップ | ✅ | [検証済](benchmarks/results/BUF-06-UninitializedArray.md) |
 | [BUF-07](#-buf-07-objectpool-による参照型インスタンスの再利用) | ObjectPool | 参照型インスタンスの再利用 | ✅ | [検証済](benchmarks/results/BUF-07-ObjectPool.md) |
 | [BUF-08](#-buf-08-memoryt-の取り扱いspan-解決コストと配列橋渡し) | Memory\<T\> の取り扱い | .Span 解決コストと配列への無コピー橋渡し | ✅ | [検証済](benchmarks/results/BUF-08-MemoryAccess.md) |
+| [BUF-09](#-buf-09-世代番号による掃除と二重返却の検査) | 世代番号による掃除と二重返却の検査 | 消す・確かめる処理を整数 1 つの比較にする | ✅ | [検証済](benchmarks/results/BUF-09-Generation.md) |
 | [JIT-01](#️-jit-01-aggressiveinlining--aggressiveoptimization) | AggressiveInlining / AggressiveOptimization | インライン展開・最適化の強制 | ✅ | [検証済](benchmarks/results/JIT-01-Inlining.md) |
 | [JIT-02](#️-jit-02-iequatablet-制約による分岐除去) | IEquatable\<T\> 制約による分岐除去 | 比較の仮想ディスパッチ除去 | ✅ | [検証済](benchmarks/results/TYP-02-BitwiseComparer.md) |
 | [JIT-03](#️-jit-03-typeoft-分岐によるジェネリック特殊化) | typeof(T) 分岐特殊化 | ジェネリック変換の分岐除去 | ✅ | [検証済](benchmarks/results/JIT-03-TypeofBranch.md) |
@@ -78,6 +80,7 @@
 | [DSP-04](#-dsp-04-static-ラムダの徹底tstate-引き回し) | static ラムダの徹底 | キャプチャ禁止を既定にし状態は TState で渡す | ✅ | [検証済](benchmarks/results/DSP-04-StaticLambda.md) |
 | [DSP-05](#-dsp-05-デリゲートパイプラインの事前確定) | デリゲート・パイプラインの事前確定 | 実行時の合成・分岐解決を初期化時へ | ✅ | [検証済](benchmarks/results/DSP-05-PipelineCompose.md) |
 | [DSP-06](#-dsp-06-インデックス転送パイプラインデリゲートのない連鎖) | インデックス転送パイプライン | インターセプタ連鎖から next デリゲートを排除 | ✅ | [検証済](benchmarks/results/DSP-06-IndexForward.md) |
+| [DSP-07](#-dsp-07-型引数で組む処理の連鎖) | 型引数で組む処理の連鎖 | 段の間の呼び出しをインライン化させる | ✅ | [検証済](benchmarks/results/DSP-07-StructChain.md) |
 | [TYP-01](#️-typ-01-静的型スロットtypemap--typeslot) | 静的型スロット(TypeMap / TypeSlot) | Type キー辞書の配列アクセス化 | ⚠️ | [実装](src/PerformancePatterns/Typ/TypeMap.cs) |
 | [TYP-02](#️-typ-02-bitwisecomparert生バイト比較) | BitwiseComparer\<T\> | unmanaged 値型の生バイト比較 | ✅ | [実装](src/PerformancePatterns/Typ/BitwiseComparer.cs) |
 | [TYP-03](#️-typ-03-unsafeaccessor非公開メンバーへの直接アクセス) | UnsafeAccessor | 非公開メンバーへの直接アクセス | ✅ | [検証済](benchmarks/results/TYP-03-UnsafeAccessor.md) |
@@ -91,14 +94,17 @@
 | [BIT-03](#-bit-03-bitoperations-によるビット走査計数) | BitOperations | ビット走査・計数のハードウェア命令化 | ✅ | [検証済](benchmarks/results/BIT-03-BitOperations.md) |
 | [BIT-04](#-bit-04-xxhash3-による汎用ハッシュ) | XxHash3 | 非暗号ハッシュの高速化 | ✅ | [検証済](benchmarks/results/BIT-04-XxHash3.md) |
 | [BIT-05](#-bit-05-可変長キー探索の順序保存ダイジェスト) | 順序保存キーダイジェスト | 二分探索のプローブをキー本体に触れず決着 | ✅ | [検証済](benchmarks/results/BIT-05-OrderedDigestSearch.md) |
+| [BIT-06](#-bit-06-小さな整数の組のハッシュ) | 小さな整数の組のハッシュ | `HashCode.Combine` より軽い混ぜ方 | ✅ | [検証済](benchmarks/results/BIT-06-HashCombine.md) |
 | [VEC-01](#-vec-01-明示的-simdvectort--vector256) | 明示的 SIMD | Vector\<T\> / Vector256 による一括処理 | ✅ | [検証済](benchmarks/results/VEC-01-VectorSum.md) |
 | [VEC-02](#-vec-02-固定幅組み込み関数バイトシャッフル) | 固定幅組み込み関数 | Vector\<T\> で書けないレーン置換 | ✅ | [検証済](benchmarks/results/VEC-02-VectorShuffle.md) |
+| [VEC-03](#-vec-03-足し先を分ける合計) | 足し先を分ける合計 | 加算の待ち時間を並べて隠す | ✅ | [検証済](benchmarks/results/VEC-03-SplitSum.md) |
 | [SEQ-01](#-seq-01-spantokenizert) | SpanTokenizer\<T\> | 汎用スパン分割(ゼロアロケーション) | ✅ | [実装](src/PerformancePatterns/Seq/SpanTokenizer.cs) |
 | [SEQ-02](#-seq-02-stream-構造体-io) | Stream 構造体 I/O | 構造体の直接バイナリ読み書き | ✅ | [検証済](benchmarks/results/SEQ-02-StructStreamIo.md) |
 | [SEQ-03](#-seq-03-遅延評価シーケンス処理batch--segment--traverse) | Batch / Segment / Traverse | 低アロケーションのシーケンス処理 | ✅ | [実装](src/PerformancePatterns/Seq/BatchExtensions.cs) |
 | [SEQ-04](#-seq-04-リングバッファ--増分デリミタ探索) | リングバッファ + 増分探索 | ストリーミング受信の分割 | ✅ | [検証済](benchmarks/results/SEQ-04-RingSplit.md) |
 | [SEQ-05](#-seq-05-長さ未知ストリームの読み出し再確保コピー連鎖の排除) | 長さ未知ストリーム → ReadOnlySequence | 再確保コピー連鎖と LOH 流入の排除 | ✅ | [検証済](benchmarks/results/SEQ-05-StreamSequence.md) |
 | [SEQ-06](#-seq-06-stream-派生型で上書きすべきメンバー) | Stream 派生型の上書き範囲 | 既定実装の 1 バイト配列・中継バッファ・スレッドプール往復の排除 | ✅ | [検証済](benchmarks/results/SEQ-06-StreamOverride.md) |
+| [SEQ-07](#-seq-07-小さいファイルの読み込み) | 小さいファイルの読み込み | 読み方と確保の選び方 | ✅ | [検証済](benchmarks/results/SEQ-07-SmallFileRead.md) |
 | [COL-01](#️-col-01-collectionsmarshal-による内部直接アクセス) | CollectionsMarshal | List/Dictionary 内部への直接アクセス | ✅ | [検証済](benchmarks/results/COL-01-CollectionsMarshal.md) |
 | [COL-02](#️-col-02-frozendictionary-の条件付き採用) | FrozenDictionary 条件付き採用 | 不変辞書の検索高速化 | ✅ | [検証済](benchmarks/results/COL-02-FrozenCondition.md) |
 | [COL-03](#️-col-03-getalternatelookup-による-span-キー検索) | GetAlternateLookup | Span キーでの辞書検索 | ✅ | [検証済](benchmarks/results/COL-04-SampledNameTable.md) |
@@ -107,6 +113,8 @@
 | [COL-06](#️-col-06-コレクション変換の形状特化) | コレクション変換の形状特化 | 生成先の確保・コピー戦略の最適化 | ✅ | [検証済](benchmarks/results/COL-06-CollectionConvert.md) |
 | [COL-07](#️-col-07-getvaluerefornullref-による存在確認つき-ref-取得) | GetValueRefOrNullRef | 存在確認つき更新の探索 1 回化 | ✅ | [検証済](benchmarks/results/COL-07-ValueRefLookup.md) |
 | [COL-08](#️-col-08-不在のキャッシュと空結果の共有) | 不在のキャッシュと空結果の共有 | 外れるたびのロック・確保の排除 | ✅ | [検証済](benchmarks/results/COL-08-NegativeCache.md) |
+| [COL-09](#️-col-09-上位-n-件は大きさを決めたヒープで) | 上位 N 件は大きさを決めたヒープで | 全体の並べ替えと写しを避ける | ✅ | [検証済](benchmarks/results/COL-09-TopK.md) |
+| [COL-10](#️-col-10-時刻印による-lru) | 時刻印による LRU | 当たりのたびの連結リストの付け替えをなくす | ✅ | [検証済](benchmarks/results/COL-10-StampedLru.md) |
 | [TXT-01](#-txt-01-ルックアップテーブルによる整形変換) | ルックアップテーブル整形 | 固定書式整形のテーブル化 | ✅ | [実装](src/PerformancePatterns/Txt/Utf8DateTimeFormatter.cs) |
 | [TXT-02](#-txt-02-文字列構築の-stackalloc-ファースト化) | 文字列構築の stackalloc ファースト | StringBuilder 代替の低アロケーション構築 | ✅ | [実装](src/PerformancePatterns/Txt/ValueStringBuilder.cs) |
 | [TXT-03](#-txt-03-try-パターンによる例外回避) | Try パターン | 例外を制御フローに使わない | ✅ | [検証済](benchmarks/results/TXT-03-TryPattern.md) |
@@ -118,6 +126,8 @@
 | [TXT-09](#-txt-09-固定長整形の応用イディオム) | 固定長整形の応用 | TryFormat + Fill・ベクトル化トリム | ✅ | [検証済](benchmarks/results/TXT-09-FixedFieldFormat.md) |
 | [TXT-10](#-txt-10-文字列判定の-switch-集約) | 文字列判定の switch 集約 | コンパイラの長さ・文字バケット化 | ✅ | [検証済](benchmarks/results/TXT-10-StringSwitchDispatch.md) |
 | [TXT-11](#-txt-11-object--string-変換の型別高速パス) | object → string の型別高速パス | interface 経由変換の devirtualization | ✅ | [検証済](benchmarks/results/TXT-11-ObjectToStringFastPath.md) |
+| [TXT-12](#-txt-12-double-の整数値小数-2-桁の先回り整形) | `double` の整数値・小数 2 桁の先回り整形 | 最短表現の計算を整数の整形に替える | ✅ | [検証済](benchmarks/results/TXT-12-DoubleFormatter.md) |
+| [TXT-13](#-txt-13-固定桁数の数字列の一括解析) | 固定桁数の数字列の一括解析 | 8 桁を 1 回の読み込みで解く | ✅ | [検証済](benchmarks/results/TXT-13-FixedDigits.md) |
 | [ASY-01](#-asy-01-async-ステートマシンの省略) | async ステートマシンの省略 | 単純フォワードの Task 直接返し | ✅ | [検証済](benchmarks/results/ASY-01-AsyncElision.md) |
 | [ASY-02](#-asy-02-systemthreadingchannels-による生産者消費者) | System.Threading.Channels | 生産者消費者キュー | ✅ | [検証済](benchmarks/results/ASY-02-Channels.md) |
 | [ASY-03](#-asy-03-systemiopipelines) | System.IO.Pipelines | I/O ストリーミングのパイプ化 | ✅ | [検証済](benchmarks/results/ASY-03-Pipelines.md) |
@@ -127,14 +137,20 @@
 | [ASY-07](#-asy-07-ストリーミング-io) | ストリーミング I/O | 全体バッファリングの回避 | ✅ | [検証済](benchmarks/results/ASY-07-StreamBuffering.md) |
 | [ASY-08](#-asy-08-取り消しを例外なしで待つ) | 取り消しを例外なしで待つ | SuppressThrowing と IsCanceled | ✅ | [検証済](benchmarks/results/ASY-08-AwaitCanceled.md) |
 | [ASY-09](#-asy-09-runtime-async-の使い所) | runtime-async の使い所 | 使う・まだ使わない・変わらない | ✅ | [検証済](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md) |
+| [ASY-10](#-asy-10-asynclocal-は入れ物を-1-度だけ入れる) | `AsyncLocal` は入れ物を 1 度だけ入れる | 書き込みのたびの確保をなくす | ✅ | [検証済](benchmarks/results/ASY-10-AsyncLocalWrite.md) |
 | [CON-01](#-con-01-interlocked-によるワンショットガード) | Interlocked ワンショットガード | Dispose・初期化のロックレス 1 回実行 | ✅ | [検証済](benchmarks/results/CON-01-DisposeGuard.md) |
 | [CON-02](#-con-02-ピン留め資源の参照カウント) | ピン留め資源の参照カウント | 連続実行ごとの retain と決定的解放 | ✅ | [検証済](benchmarks/results/CON-02-RefCount.md) |
 | [CON-03](#-con-03-false-sharing-とキャッシュラインパディング) | false sharing パディング | 並行カウンタのキャッシュライン分離 | ✅ | [検証済](benchmarks/results/CON-03-FalseSharing.md) |
+| [CON-04](#-con-04-parallel-はまとまりで分ける) | `Parallel` はまとまりで分ける | 要素ごとのデリゲート呼び出しをなくす | ✅ | [検証済](benchmarks/results/CON-04-ParallelChunk.md) |
+| [CON-05](#-con-05-受け渡しの前に短く待つ) | 受け渡しの前に短く待つ | カーネルの待機と起床の往復を避ける | ✅ | [検証済](benchmarks/results/CON-05-HandoffSpin.md) |
+| [CON-06](#-con-06-読みが多い値のスナップショット) | 読みが多い値のスナップショット | 読む側のロックをなくす | ✅ | [検証済](benchmarks/results/CON-06-SnapshotRead.md) |
 | [SYS-01](#️-sys-01-低コストの時刻経過時間取得) | 低コスト時刻取得 | DateTime.UtcNow 回避 | ✅ | [検証済](benchmarks/results/SYS-01-Timestamp.md) |
+| [SYS-02](#️-sys-02-聞き手がいないときは測らない) | 聞き手がいないときは測らない | 時刻の取得と記録の呼び出しを省く | ✅ | [検証済](benchmarks/results/SYS-02-MetricsGate.md) |
 | [DAT-01](#️-dat-01-db-アクセスの列解決最適化) | DB アクセスの列解決最適化 | 序数キャッシュ・1 パス列解決 | ✅ | [検証済](benchmarks/results/DAT-01-OrdinalResolve.md) |
 | [GEN-01](#-gen-01-emit-生成コードの高速化戦略) | Emit 生成コードの高速化戦略 | 生成デリゲートのインライン展開等 | ❌ | [検証済](benchmarks/results/GEN-01-EmitStrategy.md) |
 | [GEN-02](#-gen-02-source-generator-生成コードの設計) | Source Generator 生成コードの設計 | 何を生成すれば速いかの指針集 | ✅ | [指針集](docs/generated-code-patterns.md) |
 | [GEN-03](#-gen-03-リフレクション呼び出しの引数配列の排除) | リフレクション呼び出しの引数配列の排除 | AOT 経路の `object?[]` を Invoker で消す。引数なしの生成は構成で順位が変わる | ✅ | [検証済](benchmarks/results/GEN-03-ReflectionInvoke.md) |
+| [GEN-04](#-gen-04-構造体のビジターに展開させる生成コード) | 構造体のビジターに展開させる生成コード | 生成するのはメンバーの並びだけにする | ✅ | [検証済](benchmarks/results/GEN-04-ShapeVisitor.md) |
 
 ## 💾 MEM: メモリアクセス最適化
 
@@ -310,6 +326,8 @@ public void Draw(in MutableContext context) => context.Value.Use();
 
 **注意:** 効果はサイズ・呼び出し頻度・JIT のインライン化状況で変わる。インライン化されるとコピー自体が消えることもあるため、適用前後で計測する。
 
+**型引数の構造体を `readonly` フィールドに持たない:** 戦略の構造体(`where TStrategy : struct, IStrategy`)を `readonly` フィールドに置くと、インライン化されない呼び出しのたびに防御的コピーで全体を写す。64 バイトの構造体で、素のフィールド 1.63〜1.83 ns に対して `readonly` は **1.65〜4.17 ns**(6 回の起動すべてで遅い。値は起動によって変わる)、`Unsafe.AsRef(in field)` で呼ぶと 1.64 ns に戻る。NativeAOT でも +0.04 ns。16 バイトでは起動ごとに順位が入れ替わり差は出ない(コードは 87 → 97 B)。呼び出しがインライン化されれば重なる(R-10)。状態を持つ構造体を `readonly` フィールドに置くと、呼び出しは写しに対して行われ、状態が進まない。IDE0044 は `readonly` を勧めてくるが、主コンストラクターの引数をそのまま使えば出ない → [測定結果](benchmarks/results/MEM-04-StructPass.md)
+
 ---
 
 ### 💾 MEM-05: struct レイアウトの最適化(サイズ・フィールド順)
@@ -400,6 +418,52 @@ buffer.AsSpan(0, index).CopyTo(grown);
 - 範囲演算子を**確保の手段として意図的に使う**場面(呼び出し側へ寿命の独立したコピーを渡す)は正しい用法。禁止ではなく作り分け
 - `AsMemory` / `ArraySegment<T>` へのスライスも確保しない。配列が新しく要るのは `ToArray()` と範囲演算子だけ
 - スライス記法そのものの選択(`Slice(offset, length)` 対 `span[offset..]`)は MEM-03 を参照。あちらは Span に閉じた話で、時間差はない
+
+### 💾 MEM-07: 倍々コピーによる模様の塗り
+
+**目的:** `Span<T>.Fill` がベクトル化しない大きさの型(3 バイトの画素、24 バイトの構造体など)で配列を塗るとき、塗った範囲を倍々に写して `Memmove` に任せる。
+
+**効果(実測、net11 / x86-64-v4、`Span.Fill` → 倍々コピー):**
+
+| 要素数 | 3 バイトの型 | 24 バイトの型 |
+|---:|---:|---:|
+| 16 | 5.25 → 13.0 ns(2.48 倍、遅い) | 4.99 → 13.0 ns(2.61 倍、遅い) |
+| 64 | 20.1 → **18.3 ns(0.91)** | 19.4 → 22.6 ns(1.16 倍、遅い) |
+| 256 | 78.1 → **25.3 ns(0.32)** | 77.2 → **45.7 ns(0.59)** |
+| 4,096 | 1,259 → **84.2 ns(0.07)** | 1,255 → **624 ns(0.50)** |
+
+- `Span.Fill` は 1 要素ずつ書く。倍々コピーは写す回数が要素数の対数で済み、写す量が大きいほど `Memmove` の幅が効く
+- 3 バイトの型は 64 要素から、24 バイトの型は 256 要素から速い。**短い範囲は `Span.Fill` のまま**
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 先頭に 1 つ置き、塗った範囲を後ろへ倍々に写す(CopyTo は Memmove でベクトル化される)
+public static void Fill<T>(Span<T> target, T value)
+{
+    if (target.IsEmpty)
+    {
+        return;
+    }
+
+    target[0] = value;
+    var filled = 1;
+    while (filled < target.Length)
+    {
+        var length = Math.Min(filled, target.Length - filled);
+        target[..length].CopyTo(target[filled..]);
+        filled += length;
+    }
+}
+```
+
+**ユースケース:** 画像の 1 色塗り(RGB 24 ビット)、構造体の配列の初期化、表の既定値の書き込み。
+
+**注意:** `Span.Fill` は、参照を含まず大きさが 2 の累乗で `Vector<byte>` 以下の型(`int`・`long`・16 バイトの構造体など)ならベクトル化する。倍々コピーを使うのはそれ以外の大きさだけ。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/PatternFillBenchmark.cs) / [測定結果](benchmarks/results/MEM-07-PatternFill.md)
 
 ---
 
@@ -678,7 +742,7 @@ Span<byte> buffer = stackalloc byte[size];
 
 **ユースケース:** BUF-03 / BUF-05 / TXT-02 の初期バッファ確保すべて。
 
-**注意:** 定数は 256〜512 バイト程度を目安にし、再帰・ループ内での確保は避ける(スタック消費は呼び出しごと)。
+**注意:** 定数は 256〜512 バイト程度を目安にし、再帰・ループ内での確保は避ける(スタック消費は呼び出しごと)。めったに通らない分岐でだけ使う `stackalloc` は、その分岐ごと別のメソッドに出す(JIT-04、0.25〜0.38 倍)。
 
 **`new byte[N]` で済む場合:** 長さが定数でメソッドの外へ出ない配列は、net10 以降の JIT がスタックに置く(16・64・256 B で 0 B、stackalloc と同じ時間)。ただし**インライン化しない呼び先へ渡すと 40〜280 B 確保**する。Native AOT では、JIT ならインライン化される小さいヘルパーに渡すだけでも確保した。呼び先へ渡すか AOT で出すなら `stackalloc` のまま書く。→ [測定結果](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark)
 
@@ -722,6 +786,7 @@ private static readonly PropertyChangedEventArgs CountChangedEventArgs = new(nam
 
 - エラーリスト(失敗率 10%): 遅延確保 46.1 ns vs 先行確保 37.3 ns(1.24 倍 — 失敗が実際に起きる混合パスでは null チェック + 初回 Add の分岐が少し効く)で、失敗がある限り両者とも 216 B。**全件成功パスでは遅延側が 0.57 倍かつ割り当て完全ゼロ**(先行確保は常に 216 B)— 勝ちは割り当ての構造であり、効き幅は失敗パスの稀さで決まる
 - 空配列: **net10 では `new int[0]` も実測割り当てゼロ**(ランタイムが空配列を共有化)で、`[]` と `new int[0]` は同一の 12 B 共有参照ロードへコンパイルされる — 時間・割り当て・コードのいずれにも差はない。`[]` / `Array.Empty<T>()` を既定にするのはスタイル・可搬性の判断として不変 → [測定結果](benchmarks/results/STK-07-LazyAllocation.md)
+- 空の列挙子(net11 / x86-64-v4): 空のときに `GetEnumerator()` が `((IEnumerable<T>)[]).GetEnumerator()` を返すと **4.13 ns・32 B → 2.27 ns・0 B(0.55 倍)**。5 種類の型が半分空で来る呼ぶ側でも 14.13 ns・37 B → 13.15 ns・21 B。**ただし net11 の JIT では、来る型が 1 つに決まる呼ぶ側だと毎回 `new` の方が確保が消える**(3 件で毎回 `new` 2.25 ns・0 B に対し、共有の分岐を持つ方は 6.07 ns・32 B)。net10 はどちらも 0 B、NativeAOT はどちらも 32 B → [測定結果](benchmarks/results/STK-07-LazyAllocation.md)
 
 **注意:** 遅延確保フィールドはスレッド安全性が必要なら lock または CON-01 と組み合わせる(単一スレッド前提の型ならそのままでよい)。
 
@@ -904,6 +969,7 @@ public static BusyStateScope Begin(this IBusyState state) => new(state);
 - 公開の構造体には CA1815(等値の実装)が出る。等値演算子を足すか、前例に合わせて抑止するかを先に決める
 - `default(TScope).Dispose()` が落ちないようにする(`owner?.Release()`)。構造体は既定値を作れるため、箱と違って「存在しないスコープ」を型で防げない
 - **構造体のコピーを 2 回 `Dispose` すると 2 回解放される**。入れ子の数を数えるスコープでは、コピーが前の破棄を知れないので状態が壊れる。その場合は参照型のスコープのままにする
+- **プールの貸し出しも同じ形で箱が消える。** 借りた物を `using` で返す型をクラスから構造体にすると **6.40 ns・32 B → 2.70 ns・0 B(0.42 倍、NativeAOT 0.57 倍)**。コピーから 2 度返せるので、借りたときの世代番号を持たせて返すときに確かめる(+0.06〜0.23 ns、BUF-09)。**`await` をまたぐと得は確保が減るだけになる**(13.10 ns・104 B → 12.15 ns・72 B の 0.93 倍、net10 は重なる)→ [測定結果](benchmarks/results/BUF-09-Generation.md)
 
 ---
 
@@ -939,6 +1005,7 @@ finally
 **注意:**
 
 - レンタルされる配列は要求サイズ以上(通常 2 の累乗)。長さに依存する処理は要求サイズ側でスライスする
+- 同時に複数の一時領域が要るなら、合計の大きさで 1 回借りて切り分ける(3 回借りるのに対し 0.15 倍。BUF-05)
 - 機密データを扱う場合は `Return(buffer, clearArray: true)` でクリアする
 - 返却漏れは GC が回収するため致命的ではないが、プール効率が落ちる。スコープ管理は BUF-04 参照
 
@@ -1047,7 +1114,7 @@ ParsePacket(owner.Span);
 
 **実測結果(net10 / x86-64-v4、4 KB の取得→書き込み→集計→解放):** 時間は fill+sum が支配的で 1.63〜1.65 μs に収まり、**MemoryOwner と素の Rent/Return の差は範囲が重なり分解できない(➖誤差 = ラッパーコストは計測分解能以下)**。割り当ては `new byte[]` 4,120 B / 素の ArrayPool 0 B / **MemoryOwner 32 B(所有オブジェクトのみ)** / TemporaryBuffer 0 B。価値は using 強制・正確な長さ・二重 Dispose 安全という設計面にある。同期スコープ内なら BUF-05(TemporaryBuffer)、非同期境界をまたぐなら本型。
 
-**補足:** `IMemoryOwner<T>` インターフェースに準拠させると `MemoryPool<T>` 系 API と相互運用できる。非同期メソッドをまたぐ場合は ref struct にできないため class または struct で実装する。
+**補足:** `IMemoryOwner<T>` インターフェースに準拠させると `MemoryPool<T>` 系 API と相互運用できる。非同期メソッドをまたぐ場合は ref struct にできないため class または struct で実装する。自前のプールの貸し出しを `using` で返すなら、戻り値は構造体にする(0.42 倍・0 B、STK-11)。二重返却は世代番号で防ぐ(BUF-09)。
 
 ---
 
@@ -1107,7 +1174,8 @@ Process(buffer.Span);
 
 **注意:**
 
-- 変種として `[ThreadStatic]` static バッファの使い回しがある(完全アロケーションゼロ)が、再入・async 境界をまたぐ保持・スレッドごとのメモリ滞留に注意。ThreadStatic フィールドへのアクセス自体にもコストがあるため、使う場合はループ前にローカル変数へ退避する
+- 変種として `[ThreadStatic]` static バッファの使い回しがある(完全アロケーションゼロ)が、再入・async 境界をまたぐ保持・スレッドごとのメモリ滞留に注意。ThreadStatic フィールドへのアクセス自体にもコストがあるため、使う場合はループ前にローカル変数へ退避する。スレッドごとの 1 枚の領域から切り出し、スコープの終わりに位置を戻す形(`ref struct` のスコープが開始位置を覚える)なら入れ子にもでき、4 KB を 3 つ取るのが `ArrayPool` から 3 回借りる **55.4 ns → 6.13 ns(0.11 倍)**
+- プールから借りるなら、**まとめて 1 回借りて切り分ける**。4 KB を 3 つで 55.4 → 8.30 ns(0.15 倍)→ [測定結果](benchmarks/results/BUF-05-TemporaryBuffer.md)
 - stackalloc 側の閾値は 256〜512 要素程度を目安にする(BUF-03 と同様)
 
 ---
@@ -1189,7 +1257,7 @@ public static void Return(StringBuilder builder)
 
 **注意:**
 
-- **返却漏れ・二重返却・返却後使用**は追跡困難なバグになる。`using` スコープで包む(BUF-04 と同じ考え方)
+- **返却漏れ・二重返却・返却後使用**は追跡困難なバグになる。`using` スコープで包む(BUF-04 と同じ考え方)。スコープを構造体にするなら、二重返却は世代番号で防ぐ(BUF-09)
 - 保持サイズの上限を設けないと、一度肥大化したインスタンスが常駐する
 - 参照型を保持するプールは、返却時に内部参照をクリアしないとオブジェクトの寿命が伸びる
 
@@ -1296,6 +1364,73 @@ internal sealed unsafe class NativeMemoryManager<T> : MemoryManager<T>
 - `TryGetArray` は `MemoryManager` 裏・`string` 裏では false を返す。**コピー退避の経路を必ず用意する**
 - `MemoryManager<T>` は `IDisposable` を明示実装しているため、`manager.Dispose()` は protected な `Dispose(bool)` に解決されてコンパイルエラーになる。`((IDisposable)manager).Dispose()` と書く
 - ネイティブ確保は GC 対象外なので R-13(POH バッファ)の確保コストの議論は当てはまらないが、解放責任は自分で持つことになる
+
+### 🧺 BUF-09: 世代番号による掃除と二重返却の検査
+
+**目的:** 使い回す印の表の「全部消す」と、構造体の貸し出しの「もう返したか」を、整数 1 つ(世代番号)の比較にする。
+
+**効果(実測、net11 / x86-64-v4):**
+
+印の表に 16 か所の印を付けて数える(探索の訪問済み印など):
+
+| 表の大きさ | 全部消す(`Array.Clear`) | 触った所だけ消す | **世代番号** | `HashSet<int>` |
+|---:|---:|---:|---:|---:|
+| 256 | 8.00 ns | 9.46(1.18 倍) | **6.22(0.78)** | 33.7(4.22 倍) |
+| 16,384 | 61.7 | 9.82(0.16) | **5.67(0.09)** | 33.1(0.54) |
+
+貸し出しを `using` で返す(STK-11):
+
+| 形 | net11 | NativeAOT |
+|---|---:|---:|
+| クラス | 6.40 ns・32 B | 9.26 ns・32 B |
+| 素の構造体(コピーから 2 度返せる) | 2.70 ns・0 B | 5.31 ns |
+| **世代番号を確かめる構造体** | **2.92 ns・0 B** | **5.54 ns** |
+| 同じく `Interlocked.CompareExchange` で | 6.31 ns | 8.92 ns |
+
+- 印の表は大きさによらず世代番号が最も速い。小さい表では触った所だけ消す形が全部消すより遅い
+- 世代番号の確認は素の構造体に +0.06〜0.23 ns(net10 で +0.06)。`Interlocked` にすると +3.4 ns になるので、**別のスレッドが返すことがあるときだけ**にする
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 印は「今回の番号と同じか」で見る。消す代わりに番号を進める
+if (generation == int.MaxValue)
+{
+    Array.Clear(marks);
+    generation = 0;
+}
+
+var current = ++generation;
+foreach (var index in touched)
+{
+    if (marks[index] != current)
+    {
+        marks[index] = current;
+    }
+}
+
+// ✅ 貸し出しは借りたときの番号を持ち、返すときに一致したら番号を進めて返す
+internal readonly struct Lease(Pool pool, Item item) : IDisposable
+{
+    private readonly int generation = item.Generation;
+
+    public void Dispose()
+    {
+        if (item.TryAdvance(generation))
+        {
+            pool.Return(item);
+        }
+    }
+}
+```
+
+**ユースケース:** グラフ探索の訪問済み印、重複除去の作業表、プールの貸し出しの二重返却の防止。
+
+**注意:** 番号が一周したら全部消す(上の `int.MaxValue` の分岐)。印の表を複数のスレッドで共有しない。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/VisitedMarkBenchmark.cs) / [ベンチマーク(貸し出し)](benchmarks/PerformancePatterns.Benchmarks/Lab/PooledLeaseBenchmark.cs) / [測定結果](benchmarks/results/BUF-09-Generation.md)
 
 ---
 
@@ -1429,6 +1564,7 @@ public static T Convert<T>(int value)
 - `throw` を含むメソッドも JIT ではインライン化される(`hasValue ? value : throw new X()` の getter、net10・net11)。ヘルパーに出す得は、**例外の組み立てを呼び出し側へ複製しないこと**(呼び出し側のループが 104 B → 63〜69 B)と、**Native AOT でインライン化されること**(AOT は `throw` を直に書いた getter をインライン化せず、ヘルパーに出した形はインライン化する)。時間は JIT では 3 形とも同じ(229〜231 ns)。AOT では `if (!hasValue) { Throw(); } return value;` が 1.09 倍、`? : Throw()` は分岐の配置で 1.86 倍になったので、ヘルパーは `if` で守る形で呼ぶ
 - **ただしこの論拠は `[MethodImpl(AggressiveInlining)]` 付きのメソッドには当たらない。** 強制インラインなのでインライン化の可否は問題にならず、効くのは別の理由 —**例外構築のコードが呼び出し先ごとに複製されなくなる**こと。`[AggressiveInlining]` + 引数検証ラッパーという形でも、分離すれば呼び出し先が **125 B → 81 B(−35%)**、時間も 1.219 → 1.160 ns(0.95 倍、信頼区間非重複)になる。**論拠が当たらないからといって適用対象から外さない**
 - BCL の ThrowHelper / `ArgumentNullException.ThrowIfNull` と同じ設計
+- **めったに通らない `stackalloc` も対象。** `stackalloc` を含むメソッドは、通らない呼び出しでもスタックの確保と検査の前置きを払う。1 桁なら直接書き、それ以外だけ `stackalloc` する整形で、`stackalloc` 側を別のメソッドに出すと **2.11 ns → 0.52〜0.82 ns(0.25〜0.38 倍、起動によって変わる)**、コードは 1,691 → 163 B。NativeAOT でも 2.21 → 0.55 ns(0.25 倍)→ [測定結果](benchmarks/results/JIT-04-ColdPathSplit.md)
 
 **AOT:** ✅ 問題なし
 
@@ -1811,6 +1947,60 @@ public sealed class LoggingInterceptor : IInterceptor
 - **インデックスを共有コンテキストのフィールドに持たせないこと。** それが上の「キャッシュした継続」案であり、3 案中もっとも遅いうえ、呼び出しごとのコンテキストオブジェクト(ひいてはプール)を引きずり込む
 - 1〜2 段では周囲の処理に埋もれて差が消える。ホットパス上の連鎖のための手法
 
+### 🚦 DSP-07: 型引数で組む処理の連鎖
+
+**目的:** 組み方がコンパイル時に決まる処理の連鎖を、段を型引数に持つ構造体で組み、段の間の呼び出しをインライン化させる。
+
+**効果(実測、net11 / x86-64-v4):**
+
+| 形 | 4 段の連鎖 | 絞り込み・変換・合計(1,024 件) | 同(NativeAOT) |
+|---|---:|---:|---:|
+| 手書き(ループ) | 0.34 ns | 229 ns | 215 ns |
+| デリゲートの連鎖 | 5.89(17.5) | 435(1.90) | 1,500(6.97) |
+| インターフェースの配列 | 4.52(13.4) | — | — |
+| LINQ | — | 591・48 B(2.58) | 8,568・88 B(39.8) |
+| **構造体の連鎖** | **0.57(1.70)** | **267(1.16)** | **238(1.10)** |
+
+- 構造体の連鎖は 1 つのループに展開され、デリゲートの 0.10 倍、インターフェースの配列の 0.13 倍。手書きとの差は、段の設定値を定数でなくフィールドから読む分
+- **NativeAOT では PGO がないぶんデリゲートと LINQ が重くなり、差が広がる**(連鎖はデリゲート 3.05 ns に対し 0.58 ns)。構造体の連鎖は JIT と変わらない
+- 16 件でも同じ並び(ループ 4.34 ns・構造体 5.30・デリゲート 7.41・LINQ 15.19)
+
+**AOT:** ✅ 問題なし(上のとおり JIT より得が大きい。「AOT では前提が変わる項目」)
+
+**実装例:**
+
+```csharp
+internal interface IStage
+{
+    int Apply(int value);
+}
+
+internal readonly struct AddStage(int amount) : IStage
+{
+    public int Apply(int value) => value + amount;
+}
+
+// ✅ 次の段を型引数で持つ。readonly は付けない
+internal struct StageChain<TStage, TNext>(TStage stage, TNext next) : IStage
+    where TStage : struct, IStage
+    where TNext : struct, IStage
+{
+    public int Apply(int value) => next.Apply(stage.Apply(value));
+}
+
+// ❌ 段ごとにデリゲート(またはインターフェースの配列)を呼ぶ
+Func<int, int> chain = x => scale(add(x));
+```
+
+**ユースケース:** 構築時に決まる変換・検証・フィルタの連鎖、生成コードが組むパイプライン、要素ごとの処理を重ねるループ。
+
+**注意:**
+
+- 型の組み合わせの数だけコードが増える。組み方が実行時に決まるなら DSP-05・DSP-06
+- **連鎖の構造体に `readonly` を付けない。** 付けると、段がインライン化されないときに呼ぶたびに写しが入る(MEM-04)
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/StructChainBenchmark.cs) / [測定結果](benchmarks/results/DSP-07-StructChain.md)
+
 ---
 
 ## 🏷️ TYP: 型システム活用
@@ -1918,7 +2108,7 @@ public sealed class BitwiseComparer<T> : IEqualityComparer<T>
 
 **IEquatable を実装していない struct を既定比較子で辞書キーにすると、ルックアップごとにボックス化が発生する**。BitwiseComparer は Equals を書かずにこれを 0.54 倍 + 割り当てゼロへ改善する。ただし手書きの `IEquatable` 実装(0.23)が最速なので、**型を自分で所有しているなら IEquatable を実装するのが第一選択**。本比較子は外部型・カスタム Equals の迂回・比較子を型パラメータで差し替える生成コード向け。
 
-**注意:** パディングを含む構造体は未初期化パディングバイトにより「論理的に等しいのに不一致」となる可能性がある。パディングのないレイアウト(または `Pack = 1`)の型に限定して使用する。
+**注意:** パディングを含む構造体は未初期化パディングバイトにより「論理的に等しいのに不一致」となる可能性がある。パディングのないレイアウト(または `Pack = 1`)の型に限定して使用する。小さな整数の組をキーにするだけなら、比較子を足さず `record struct` の既定で足りる(辞書の引きで `HashCode.Combine` の 0.52〜0.55 倍。BIT-06)。
 
 ---
 
@@ -1989,7 +2179,7 @@ public static T? Convert<T>(string value)
 
 **実測結果:** 同型の測定(TYP-06)で、ジェネリック static フィールド読みは **〜0 ns / コードサイズ 6 B**(計測分解能以下。`Dictionary<Type, T>` キャッシュは 2.7 ns)→ [TYP-06-StaticArtifact.md](benchmarks/results/TYP-06-StaticArtifact.md)
 
-**注意:** static コンストラクタの初期化は型ごとに初回 1 回のみ。失敗しうる初期化を入れると `TypeInitializationException` が以後もキャッシュされるため、失敗時は「未対応」を表すフォールバック値を入れる設計にする。静的メンバーの初期化子は、ほかの静的メンバーから組まず `typeof(T)` を直に使う(`IsEnum { get; } = Value.IsEnum;` には ReSharper の `StaticMemberInGenericType` が出て、`= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` には出ない)。
+**注意:** static コンストラクタの初期化は型ごとに初回 1 回のみ。失敗しうる初期化を入れると `TypeInitializationException` が以後もキャッシュされるため、失敗時は「未対応」を表すフォールバック値を入れる設計にする。静的メンバーの初期化子は、ほかの静的メンバーから組まず `typeof(T)` を直に使う(`IsEnum { get; } = Value.IsEnum;` には ReSharper の `StaticMemberInGenericType` が出て、`= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` には出ない)。型の初期化子には最初に要るものだけを置き、使うまで要らない表は入れ子の型へ分ける(36 型を登録するだけの起動で 0.47 倍、NativeAOT で 0.40 倍。[生成コードパターン集](docs/generated-code-patterns.md) 第 2 節)。NativeAOT では、発行時に焼き込める表を実行時に初期化する値(`string[]` など)と同じ型に置くと、表を読むたびに初期化の確認が付く(1.04 → 1.23 ns。[AOTS-11](docs/aot-compatibility.md))。
 
 **型引数が使えないときのキー:** 実行時の値しか無い場合は辞書に落ちる。列挙型の値ごとの成果物(説明文など)では、**キーを `(Type, object)` のタプルにせず箱に入れた列挙値そのものにする**(`Enum.Equals` は型も比較するので、異なる列挙型の同じ数値は衝突しない)。参考実測(Zen 3 機)でヒット 1 回が **20.9〜27.5 ns → 14.3〜15.0 ns**、表を持たない場合は **181〜1,104 ns・120〜280 B**。同じ表を利用側のライブラリごとに持たせず、1 つ下の層へ置く(TYP-08 の最後の注意と同じ)。
 
@@ -2240,7 +2430,8 @@ return (length << 16)
 **注意:**
 
 - 衝突は当然起こりうる(例: `AxxxBxxxC` と `AyyyByyyC` は同値)。ハッシュ一致後の完全一致比較を必ず併用し、実際のキー集合で衝突率を確認する
-- **2 の累乗のマスク(BIT-02)と組むと偏る。** 長さは 16、先頭の文字は 8、中央の文字は 4 ビット上にずらしているので、64 個のバケットを選ぶ下の 6 ビットに長さと先頭の文字は届かず、ほぼ末尾の文字だけで決まる。`Column0`〜`Column31` の 32 件は 64 個のうち 10 個しか使わず、当たり 1 回に平均 2.1 回比べる。乗算で混ぜて上のビットを使うと(BIT-02)20 個・1.4 回になる
+- **2 の累乗のマスク(BIT-02)と組むと偏る。** 長さは 16、先頭の文字は 8、中央の文字は 4 ビット上にずらしているので、64 個のバケットを選ぶ下の 6 ビットに長さと先頭の文字は届かず、ほぼ末尾の文字だけで決まる。`Column0`〜`Column31` の 32 件は 64 個のうち 10 個しか使わず、当たり 1 回に平均 2.1 回比べる。乗算で混ぜて上のビットを使うと(BIT-02)20 個・1.4 回になる。**`SampledNameTable` の索引はこの掛けてずらす形にした**(当たりは 4 種類の名前の組のどれでもマスク以下、外れは 0.58〜0.96 倍)
+- **連番の付いた名前は、64 個から `Dictionary` の方が速い。** 3 文字だけでは `Column0`〜`Column63` を分けきれず、掛けてずらしても当たりが `Dictionary` の 1.26 倍(64 個)・1.51 倍(128 個)になる(32 個では 0.72 倍、業務の列名 32 個では 0.62 倍)→ [測定結果](benchmarks/results/COL-04-SampledNameTable.md)
 - シード・ランダム化がないため hash flooding(意図的な衝突キーの大量投入)に無防備。外部入力をキーとして受け付ける汎用ハッシュテーブルには使用せず、閉じた既知集合専用とする
 - 実装の `CalculateHash` は 3 文字の取得に手動 ref(`GetReference` + `Unsafe.Add`)を使う。**索引形は `value[length >> 1]` の境界チェックを 1 本除去できず**(Tier1 で RNGCHKFAIL 経路が残存、128 B vs 115 B・56 vs 49 命令)、時間差は分解能以下 — R-02 の例外(構成的に範囲保証されたサンプリングアクセス)としてこの形を維持している
 
@@ -2306,7 +2497,7 @@ var index = hash & mask;
 - 立ちビット走査: 全 64 ビットループ 1,056ns → TZCNT 方式 **141ns(0.13、7.5 倍)**
 - ビット数計測: 手動ループ 854ns → `PopCount` **12.8ns(0.01、67 倍)**
 
-**AOT:** ✅ 問題なし(対応 CPU ではハードウェア命令、未対応環境はソフトウェアフォールバック)
+**AOT:** ✅ 問題なし(対応 CPU ではハードウェア命令、未対応環境はソフトウェアフォールバック)。ただし既定の発行(x86-64-v2)では `LeadingZeroCount` に `lzcnt` を使わず、`IlcInstructionSet` を x86-64-v3 にすると 4,096 個で **1,647 → 826 ns(0.50 倍)**。`PopCount` は v2 でも `popcnt` で差がない → [測定結果](benchmarks/results/VEC-01-VectorSum.md)
 
 **実装例:**
 
@@ -2420,6 +2611,46 @@ else
 
 ---
 
+### 🔢 BIT-06: 小さな整数の組のハッシュ
+
+**目的:** 座標や ID の組のように、中で作る小さな整数の組を辞書のキーにするとき、`HashCode.Combine` より軽い混ぜ方を使う。`readonly record struct` の既定の `GetHashCode` でそのまま足りる。
+
+- `HashCode.Combine` は、実行ごとに変わる種と xxHash32 の混ぜ(回転と掛け算)を通る。外から来る値で衝突を狙われる辞書にはこれが要るが、中で作るキーには重い
+- `record struct` の既定は、各フィールドの `EqualityComparer<T>.Default.GetHashCode` を掛けて足す形で、手書きの `(x * 397) ^ y` と同じ時間になる
+- 辞書の引き全体でも 0.52〜0.55 倍で、ハッシュの計算だけの差より小さいが残る
+
+```csharp
+// ❌ 中で作るキーにも、種つきの混ぜを毎回通す
+public override int GetHashCode() => HashCode.Combine(x, y);
+
+// ✅ 小さな整数の組なら record struct の既定で足りる
+internal readonly record struct GridKey(int X, int Y);
+
+// ✅ 手で書くなら掛けて xor
+public override int GetHashCode() => unchecked((x * 397) ^ y);
+```
+
+**実測結果(net11 / x86-64-v4):**
+
+| 混ぜ方 | ハッシュだけ | 辞書 8×8 | 辞書 64×64 |
+|---|---:|---:|---:|
+| `HashCode.Combine`(基準) | 1.21 ns | 3.60 ns | 4.39 ns |
+| **掛けて xor `(x * 397) ^ y`** | **0.27 ns(0.22 倍)** | **1.86 ns(0.52 倍)** | **2.43 ns(0.55 倍)** |
+| 掛けてずらす(64 ビットに詰めて黄金比を掛ける) | 0.39 ns(0.32 倍) | 2.16 ns(0.60 倍) | 2.66 ns(0.61 倍) |
+| **`record struct` の既定** | **0.40 ns(0.33 倍)** | **1.86 ns(0.52 倍)** | **2.42 ns(0.55 倍)** |
+
+→ [測定結果](benchmarks/results/BIT-06-HashCombine.md)
+
+**AOT:** ✅ 問題なし
+
+**注意:**
+
+- **外から来る値をキーにする辞書は `HashCode.Combine` のままにする**(種が実行ごとに変わり、衝突を狙った入力を作れない)
+- `x ^ y` は使わない。`x` と `y` が同じ範囲だと値が重なり、64×64 の組からは 64 種類のハッシュしか出ない
+- 掛けてずらす形は、辞書では掛けて xor より遅い。2 の累乗の表で上位ビットを索引に使う(BIT-02)ときの形
+
+---
+
 ## 🧮 VEC: SIMD・ベクトル化
 
 ### 🧮 VEC-01: 明示的 SIMD(Vector\<T\> / Vector256)
@@ -2428,18 +2659,21 @@ else
 
 **net11 での変化(net11 / net10、x86-64-v4):** `data = data[16..]` のように Slice で前に進めるチャンクループは、境界チェックと例外ヘルパーが消える(ベクタ版 119 → 98 B)。index 算術の形はむしろ net11 でチェックが 1 本戻る(157 → 170 B、時間は同じ)ので、**Slice 形のままでよい**。また、2 つの `double` を持つドメイン型を `Unsafe.BitCast` で `Vector128<double>` に載せて演算する形は、net10 ではスタックへの退避が入ってフィールドごとの演算の 7.6 倍遅い(4,447 ns)が、net11 では退避が消えて **562 ns(0.96 倍)** になる。**ドメイン型を BitCast で SIMD 演算してよいのは net11 から**。→ [測定結果](benchmarks/results/NET11-Revalidation.md#a3-sliceadvanceloopbenchmark)
 
-**効果(実測、net10 / x86-64-v4(AVX-512)、int[4096] の合計):**
+**効果(実測、net11 / x86-64-v4(AVX-512)、int[4096] の合計):**
 
-| 実装 | 比率 |
-|---|---|
-| スカラーループ | 1.00(826ns) |
-| `Enumerable.Sum`(BCL、ベクトル化済み。桁あふれを検査する) | 0.31 |
-| `Vector256` 直接 | 0.22 |
-| **`Vector<T>`(幅非依存)** | **0.14(7.0 倍)** |
+| 実装 | 時間 | 比率 |
+|---|---:|---|
+| **`Vector<T>`(幅非依存。256 ビット)**(基準) | **165.2 ns** | **1.00** |
+| `Vector128` 明示 | 356.2 ns | 2.16 |
+| `Vector256` 明示 | 168.1 ns | 1.02 |
+| **`Vector512` 明示** | **80.7 ns** | **0.49** |
+| `Vector256` で足し先 4 本(VEC-03) | 76.6 ns | 0.46 |
+| `Vector256` + 桁あふれの検査 | 265.5 ns | 1.61 |
+| `Enumerable.Sum`(BCL、ベクトル化済み。桁あふれを検査する) | 249.2 ns | 1.51 |
 
-明示的 SIMD がスカラーループに大差で勝つこと自体は SIMD 対応 CPU なら共通で、この方針はハードウェアに依存しない。**`Vector<T>` の既定の幅は 256 ビットまで**で、AVX-512 の CPU でも int 8 レーンのまま(512 ビットは `DOTNET_MaxVectorTBitWidth=512` を設定したときだけ)。上の表の `Vector<T>` と `Vector256` は同じ 8 レーンで、差はループの書き方から出ている(`Vector256` の側はフィールドの配列の長さを毎回読む)。**既定は幅非依存の `Vector<T>`** とし、幅の決め打ちはアルゴリズムが特定レーン構成を要求する場合に限る。
+明示的 SIMD がスカラーループに大差で勝つこと自体は SIMD 対応 CPU なら共通で、この方針はハードウェアに依存しない(net10 の計測で、スカラーループ 826 ns に対し `Vector<T>` は 0.14 倍)。**`Vector<T>` の既定の幅は 256 ビットまで**で、AVX-512 の CPU でも int 8 レーンのまま(512 ビットは `DOTNET_MaxVectorTBitWidth=512` を設定したときだけ)。上の表の `Vector<T>` と `Vector256` は同じ 8 レーンで、時間も同じ。**AVX-512 の幅を使うには `Vector512` を明示して書く**(`Vector512.IsHardwareAccelerated` で分ける。0.49 倍)。足し先を 4 本に分ける形(VEC-03)なら、256 ビットのままで同じ所まで届く。**既定は幅非依存の `Vector<T>`** とし、幅の決め打ちはアルゴリズムが特定レーン構成を要求する場合と、AVX-512 の機で 512 ビットを使う場合に限る。→ [測定結果](benchmarks/results/VEC-03-SplitSum.md)
 
-**AOT:** ✅ 動く。ただし幅は実行する CPU でなく発行時の `IlcInstructionSet` で決まる。x64 の既定では `Vector<T>` が 128 ビット(int 4 レーン)、`Vector256.IsHardwareAccelerated` と `Avx2.IsSupported` は `false`。AVX2 を前提にできる配布先なら `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` を指定する(対応しない CPU では起動時に止まる)。`IsHardwareAccelerated` ガード + スカラーフォールバックは必ず用意する
+**AOT:** ✅ 動く。ただし幅は実行する CPU でなく発行時の `IlcInstructionSet` で決まる。x64 の既定では `Vector<T>` が 128 ビット(int 4 レーン)、`Vector256.IsHardwareAccelerated` と `Avx2.IsSupported` は `false`。AVX2 を前提にできる配布先なら `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` を指定する(対応しない CPU では起動時に止まる)。4,096 要素で既定(x86-64-v2)に対し、v3 は `Vector<T>` の合計 **0.46 倍**、`IndexOf` **0.47 倍**、`SequenceEqual` **0.48 倍**、UTF-8 の符号化 **0.50 倍**。配布先が AVX-512 に決まっているなら v4 で `IndexOf` **0.36 倍**、UTF-8 **0.48 倍**まで縮む。`IsHardwareAccelerated` ガード + スカラーフォールバックは必ず用意する → [測定結果](benchmarks/results/VEC-01-VectorSum.md)
 
 **実装例:**
 
@@ -2464,7 +2698,7 @@ for (; i < span.Length; i++)
 
 **ユースケース:** チェックサム・集計、独自エンコード/デコード、数値変換の一括適用。
 
-**注意:** 端数処理・非対応 CPU フォールバックのテストを必ず用意する(Verify で全経路をスカラー実装と突き合わせる)。**`Enumerable.Sum` は桁あふれで `OverflowException` を投げ、手書きの合計は黙って回り込む**ので、置き換える前に値の範囲を確かめる。
+**注意:** 端数処理・非対応 CPU フォールバックのテストを必ず用意する(Verify で全経路をスカラー実装と突き合わせる)。**`Enumerable.Sum` は桁あふれで `OverflowException` を投げ、手書きの合計は黙って回り込む**ので、置き換える前に値の範囲を確かめる。**桁あふれの検査が要るなら `Enumerable.Sum` のままにする**(手書きの `Vector256` に検査を足すと 265.5 ns で、`Enumerable.Sum` の 249.2 ns より遅い)。
 
 ---
 
@@ -2543,6 +2777,57 @@ public static void ReverseEndianness(ReadOnlySpan<uint> source, Span<uint> desti
 
 ---
 
+### 🧮 VEC-03: 足し先を分ける合計
+
+**目的:** 合計を 1 つの足し先に積むと、毎回前の加算の結果を待つ。足し先を 4 つに分け、互いに待たない加算を並べて、加算の待ち時間を隠す。
+
+- スカラーでもベクトルでも効く。`double` の合計は、1 本の足し先では加算の待ち時間で頭打ちになる
+- `Enumerable.Sum` の `double` はベクトル化しない(スカラー 1 本と同じ時間)。`int` の `Enumerable.Sum` は桁あふれを検査する分だけ遅い(VEC-01)
+- AVX-512 の機では、`Vector256` の 4 本が `Vector512` の 1 本と同じ所まで届く(`int` 4,096 要素で 76.6 対 80.7 ns)
+
+```csharp
+// ❌ 足し先が 1 つ: 毎回、前の加算の結果を待つ
+var sum = Vector256<double>.Zero;
+for (; i + width <= length; i += width)
+{
+    sum += Vector256.LoadUnsafe(ref start, i);
+}
+
+// ✅ 足し先を 4 つに分け、互いに待たない加算を並べる
+for (; i + (width * 4) <= length; i += width * 4)
+{
+    sum0 += Vector256.LoadUnsafe(ref start, i);
+    sum1 += Vector256.LoadUnsafe(ref start, i + width);
+    sum2 += Vector256.LoadUnsafe(ref start, i + (width * 2));
+    sum3 += Vector256.LoadUnsafe(ref start, i + (width * 3));
+}
+
+var total = Vector256.Sum(sum0 + sum1 + sum2 + sum3);
+```
+
+**実測結果(net11 / x86-64-v4):**
+
+| 合計 | 64 要素 | 4,096 要素 |
+|---|---:|---:|
+| `int`、`Vector256` 1 本(基準) | 1.91 ns | 168.1 ns |
+| **`int`、`Vector256` 4 本** | **1.57 ns(0.82 倍)** | **76.6 ns(0.46 倍)** |
+| `double`、スカラー 1 本(基準) | 16.7 ns | 2,365 ns |
+| `double`、スカラー 4 本 | 7.27 ns(0.44 倍) | 605 ns(0.26 倍) |
+| `double`、`Vector256` 1 本 | 3.40 ns(0.20 倍) | 566 ns(0.24 倍) |
+| **`double`、`Vector256` 4 本** | **2.50 ns(0.15 倍)** | **154 ns(0.07 倍)** |
+| `double`、`Enumerable.Sum` | 17.0 ns(1.02 倍) | 2,365 ns(1.00 倍) |
+
+64 要素でも速い。`double` の `Vector256` は、1 本から 4 本で 0.73 倍(64 要素)・0.27 倍(4,096 要素)。→ [測定結果](benchmarks/results/VEC-03-SplitSum.md)
+
+**AOT:** ✅ 動く。`Vector256` を使う形は、VEC-01 の `IlcInstructionSet` の条件がそのまま付く
+
+**注意:**
+
+- **浮動小数点の合計は、足す順が変わると結果が変わる**(丸めの順が変わる)。前と同じビット列の結果が要るなら使わない。整数は、桁あふれの回り込みも含めて順によらず同じ結果になる
+- 4 本分(`Vector256<int>` なら 32 要素)に満たない長さでは、分けたループに入らない。端数のループは 1 本のまま残す
+
+---
+
 ## 📜 SEQ: 逐次読み書き・シーケンス処理
 
 ### 📜 SEQ-01: SpanTokenizer\<T\>
@@ -2573,6 +2858,8 @@ foreach (var token in new SpanTokenizer<char>(line.AsSpan(), ','))
 **リポジトリ内実装:** [SpanTokenizer.cs](src/PerformancePatterns/Seq/SpanTokenizer.cs) / [テスト](tests/PerformancePatterns.Tests/Seq/SpanTokenizerTest.cs) / [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Seq/SpanTokenizerBenchmark.cs) / [測定結果](benchmarks/results/SEQ-01-SpanTokenizer.md)
 
 **実測結果(net10 / x86-64-v4):** `string.Split` 比で 4 トークン時 0.47 倍だが、**64 トークン時は 1.15 倍(遅い)** — 長い入力では string.Split のベクトル化走査が勝る。アロケーションは全ケースで 216B〜3,096B → **0B**。.NET 9+ の `MemoryExtensions.Split` と比べると 4〜13% 高速でコードサイズも小さい(707B vs 910B)。採用理由はアロケーション排除と短い入力であり、無条件の速度優位ではない。
+
+**行と桁は誤りのときだけ出す(net11 / x86-64-v4、100 行の字句の切り出し):** 読みながら行と桁を数える形 1,328 ns に対し、位置だけを持つ形は **1,277 ns(0.96 倍)**、コードも 254 → 219 B。行と桁は誤りを報告するときに、位置までの `Count('\n')` と `LastIndexOf('\n')` で出せば足りる(末尾の位置で 1 回 26.6 ns)。行頭 8 文字ほどの空白の読み飛ばしに `IndexOfAnyExcept` を使うと **3,120 ns(2.35 倍)** に遅くなるので、短い空白は 1 文字ずつ飛ばす → [測定結果](benchmarks/results/SEQ-01-SpanTokenizer.md)
 
 ---
 
@@ -2798,6 +3085,59 @@ public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationTo
 - `CopyToAsync` で**内部バッファを書き出し先の `WriteAsync` にそのまま渡すのは危険**。プールへ返した配列を相手が後で読むと、別の借り手のデータを書き出す。同期で書き終える型(`MemoryStream` など)に限って渡す
 - 伸長時に借りる大きさは「必要量」と「現在の 2 倍」の大きい方にする。上限の小さい `ArrayPool` を渡されると、上限超過後は書き込みごとに全体をコピーし直す(書いた量の 2 乗に比例する)
 
+### 📜 SEQ-07: 小さいファイルの読み込み
+
+**目的:** 設定・テンプレート・小さなデータファイルを丸ごと読むとき、`File.ReadAllBytesAsync` の配列確保と非同期の往復を避ける。
+
+**効果(実測、net11 / x86-64-v4、一時フォルダーのファイル、開いて全部読んで閉じる 1 回):**
+
+| 大きさ | `ReadAllBytesAsync`(基準) | `ReadAllBytes` | プール + `FileStream` の非同期 | **プール + `RandomAccess.Read`** |
+|---:|---:|---:|---:|---:|
+| 1 KB | 28.5 µs・1,832 B | 13.8 µs(0.49)・1,128 B | 28.4 µs(0.99)・656 B | **14.1 µs(0.49)・80 B** |
+| 16 KB | 30.6 µs・17,193 B | 14.9 µs(0.49)・16,488 B | 29.1 µs(0.95)・656 B | **14.0 µs(0.46)・80 B** |
+| 256 KB | 59.8 µs・263,079 B | 83.2 µs(1.39 倍)・262,375 B | 34.6 µs(0.58)・656 B | **19.4 µs(0.32)・80 B** |
+
+- `RandomAccess.Read` はどの大きさでも最も速く、確保は 80 B だけ
+- `ReadAllBytes` は 16 KB までは同じ速さだが、256 KB では非同期版より遅い(大きな配列の確保)。**大きさで順位が変わる**
+- 小さいファイルの非同期読み込みは、時間の大半が非同期の往復で、プールにしても確保が減るだけ
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 長さを聞いてプールから借り、RandomAccess.Read で位置を指定して読む
+using var handle = File.OpenHandle(path);
+var length = (int)RandomAccess.GetLength(handle);
+var buffer = ArrayPool<byte>.Shared.Rent(length);
+try
+{
+    var total = 0;
+    while (total < length)
+    {
+        var read = RandomAccess.Read(handle, buffer.AsSpan(total, length - total), total);
+        if (read == 0)
+        {
+            break;
+        }
+
+        total += read;
+    }
+
+    Parse(buffer.AsSpan(0, total));
+}
+finally
+{
+    ArrayPool<byte>.Shared.Return(buffer);
+}
+```
+
+**ユースケース:** 起動時の設定・テンプレートの読み込み、要求ごとに読む小さな静的ファイル、キャッシュの読み戻し。
+
+**注意:** `RandomAccess.Read` と `ReadAllBytes` は読み終わるまでスレッドを止める。手元のディスクのファイルに限り、ネットワーク越しのファイルや遅い装置では非同期のままにする。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/SmallFileReadBenchmark.cs) / [測定結果](benchmarks/results/SEQ-07-SmallFileRead.md)
+
 ---
 
 ## 🗃️ COL: コレクション最適化
@@ -2855,7 +3195,7 @@ for (var i = 0; i < span.Length; i++)
 
 **効果と適用条件(実測例):**
 
-- 検索は**キーが 0 から連続した int か列挙なら Frozen が速い**(4〜256 件で 0.32〜0.36 倍、Native AOT で 0.49〜0.58 倍。件数によらない)。飛び飛びの値の int(16 / 256 / 1024 件で 1.04 / 1.10 / 1.12 倍、8 件で 1.28〜1.32 倍)と string キー(下の表)では速くならない。組のキーは `(Type, Type?)` なら 4〜64 件で 0.36〜0.90 倍と速く、`(int, int)` は 4 件だけ 0.35〜0.74 倍(16 件以上は 0.89〜1.02 倍)。**構築は 5〜11 倍遅く**(int・列挙・組のキーは 1.9〜7.6 倍)割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定。`FrozenSet<string>` も当たりの検索は `HashSet<string>` と変わらない(0.94〜1.06 倍)
+- 検索は**キーが 0 から連続した int か列挙なら Frozen が速い**(4〜256 件で 0.32〜0.36 倍、Native AOT で 0.49〜0.58 倍。件数によらない)。飛び飛びの値の int(16 / 256 / 1024 件で 1.04 / 1.10 / 1.12 倍、8 件で 1.28〜1.32 倍)と string キー(下の表)では速くならない。net11 で測り直した飛び飛びの int は、当たりが 0.92 / 0.95 / 0.94 倍とわずかに速く、**外れは 1.02 / 1.16 / 1.15 倍と遅い**(16 / 256 / 4,096 件、COL-04)。組のキーは `(Type, Type?)` なら 4〜64 件で 0.36〜0.90 倍と速く、`(int, int)` は 4 件だけ 0.35〜0.74 倍(16 件以上は 0.89〜1.02 倍)。**構築は 5〜11 倍遅く**(int・列挙・組のキーは 1.9〜7.6 倍)割り当ても大きい — 起動時に一度だけ構築して読み続ける用途限定。`FrozenSet<string>` も当たりの検索は `HashSet<string>` と変わらない(0.94〜1.06 倍)
 - キー集合によっては検索も逆転する(実測例: enum 名 64 件で Dictionary より 1.15〜1.31 倍遅い)。採用前に実データで計測する
 
 **net11 での再検証(net11 / net10、x86-64-v4):** 構築は net11 でも安くならない。`Dictionary` に対する構築比は net10 の 9.4 / 7.6 / 5.4 倍に対して net11 は 10.7 / 8.3 / 5.5 倍(16 / 256 / 1024 件)で、確保は同じバイト数。net11 の事前サイズ確保(#128300)が効くのは、件数の分かる `KeyValuePair` の列をセレクタなしで渡す形だけ(4,096 件で 803 → 495 KB、0.88 倍)で、セレクタ付きの形は net10 から既に同じ確保量、件数の分からない列挙には効かない。採用条件は変わらない。→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2917,8 +3257,9 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 **知見(実測例):**
 
 - 〜8 件程度: `string.Equals` の if 連鎖が最速級(enum 名解決で `Enum.TryParse` 比 0.17 倍)。小規模では配列の線形探索も辞書より速い
-- 十数件〜: サンプリングハッシュ switch(BIT-01)が安定して速い。Equals 連鎖は「宣言順どおりのアクセス」では速いが、逆順・部分アクセスでは 3〜5 倍劣化する — 平均ではなくアクセス形状への安定性で選ぶ
+- 十数件〜: サンプリングハッシュ switch(BIT-01)が安定して速い。ただし `Column0`〜`Column63` のように連番の付いた名前は、64 個から `Dictionary` の方が速い(BIT-01)。Equals 連鎖は「宣言順どおりのアクセス」では速いが、逆順・部分アクセスでは 3〜5 倍劣化する — 平均ではなくアクセス形状への安定性で選ぶ
 - FrozenDictionary はこの規模(〜32 件)では最速になりにくい(実測でどのカラム数でも最速にならなかった。文字列のキーの話で、0 から連続した int・列挙のキーなら Frozen が `Dictionary` の 0.32〜0.36 倍 → COL-02)
+- ばらばらの値の int のキー: 件数の 2 倍の大きさの表を線形探索で引く自作表(索引は掛けてずらす、BIT-02)は、当たりが `Dictionary` の **0.47 / 0.57 / 0.49 倍**(16 / 256 / 4,096 件)。外れは 16 件で 0.78 倍だが、256 件・4,096 件では 1.07 倍・1.06 倍と遅い。外れの多い使い方なら `Dictionary` のまま → [測定結果](benchmarks/results/LAB-HashTableDesign.md)
 - `FrozenSet<string>` の `Contains` は外れが速くなる件数がある(`HashSet<string>` に対し 4 件 0.52 倍・64 件 0.66 倍、16 件 1.06 倍・256 件 1.22 倍)。当たりは 0.94〜1.06 倍で、構築込みでは 16 件以上で 2.9〜7.4 倍遅い。集合がコンパイル時に決まるなら `switch`(4 件なら `||` の列も同じ)が当たりで 0.29〜0.63 倍(外れは 64 件以上で並ぶか遅い)→ [測定結果](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ 問題なし
@@ -3154,6 +3495,115 @@ lock (sync)
 
 ---
 
+### 🗃️ COL-09: 上位 N 件は大きさを決めたヒープで
+
+**目的:** 多くの要素から上位 N 件だけを取るとき、全体を写して並べ替えず、N 件の最小ヒープに「今の N 位より大きいものだけ」を入れる。
+
+- `OrderByDescending(…).Take(n)` は、要素と鍵の写しを全体の長さで作る(10 万件で 2.0 MB)。写して `Sort` する形は全体を並べるのでさらに遅い
+- 標準の `PriorityQueue<TElement, TPriority>(n)` で足りる。満ちたら `TryPeek` で最小と比べ、大きいときだけ `DequeueEnqueue` する
+- 手書きの配列ヒープ(`SiftDown` だけ)は確保が `T[n]` 1 つで、件数によって `PriorityQueue` の 0.76〜1.07 倍
+
+```csharp
+// ❌ 全体を写して並べ、先頭だけ使う
+var top = items.OrderByDescending(static x => x.Score).Take(n).ToArray();
+
+// ✅ n 件の最小ヒープに、今の n 位より大きいものだけを入れる
+var queue = new PriorityQueue<ScoredItem, double>(n);
+foreach (var item in items)
+{
+    if (queue.Count < n)
+    {
+        queue.Enqueue(item, item.Score);
+    }
+    else if (queue.TryPeek(out _, out var lowest) && (item.Score > lowest))
+    {
+        queue.DequeueEnqueue(item, item.Score);
+    }
+}
+```
+
+**実測結果(net11 / x86-64-v4、ばらばらの並び):**
+
+| 件数・取る数 | `OrderBy.Take`(基準) | 写して並べ替え | **`PriorityQueue`** | 手書きのヒープ |
+|---|---:|---:|---:|---:|
+| 1,000・10 | 3.41 µs・20,392 B | 12.2 µs(3.57 倍) | **0.87 µs(0.26 倍)・336 B** | 0.66 µs(0.19 倍)・104 B |
+| 1,000・100 | 5.10 µs・21,112 B | 12.5 µs(2.45 倍) | **3.62 µs(0.71 倍)・2,496 B** | 3.87 µs(0.76 倍)・824 B |
+| 10 万・10 | 1,456 µs・2.0 MB | 8,402 µs(5.79 倍) | **89.4 µs(0.06 倍)・336 B** | 86.3 µs(0.06 倍)・104 B |
+| 10 万・100 | 1,389 µs・2.0 MB | 8,344 µs(6.01 倍) | **105.6 µs(0.08 倍)・2,496 B** | 96.4 µs(0.07 倍)・824 B |
+
+取る側へ並んだ入力(昇順。来るたびに入れ替わる)では、ほとんどの組で基準より遅い:
+
+| 件数・取る数 | `OrderBy.Take`(基準) | `PriorityQueue` | 手書きのヒープ |
+|---|---:|---:|---:|
+| 1,000・10 / 100 | 3.42 / 3.80 µs | 1.65 / 2.64 倍 | 1.77 / 2.89 倍 |
+| 10 万・10 / 100 | 584 / 588 µs | 0.97 / 2.12 倍 | 1.03 / 3.93 倍 |
+
+→ [測定結果](benchmarks/results/COL-09-TopK.md)
+
+**AOT:** ✅ 問題なし
+
+**注意:**
+
+- **入力が取る側へ並んでいる(昇順の列から大きい方を取る)なら `OrderBy.Take` のまま**。並びが分からない入力では `PriorityQueue` を既定にし、手書きのヒープはその差まで取りたい所だけにする
+- `Dequeue` は小さい順に出るので、結果の配列は後ろから埋める
+- 同点があるとき、どれを残すかと並び順は、`OrderByDescending` の安定な順と揃わない
+
+### 🗃️ COL-10: 時刻印による LRU
+
+**目的:** 当たりの多いキャッシュの LRU を、要素ごとの時刻印(増え続ける番号)で表し、当たりのたびの連結リストの付け替えをなくす。
+
+**効果(実測、net11 / x86-64-v4、`Dictionary` + `LinkedList` の LRU を基準に):**
+
+| 操作 | 連結リスト | 時刻印、全部見る | 時刻印、8 個だけ見る |
+|---|---:|---:|---:|
+| 当たり(1,024 件) | 11.77 ns | **2.25 ns(0.19)** | 同じ |
+| 満杯での追加(128 件) | 13.65 ns・48 B | 44.05 ns・0 B(3.23 倍) | 50.92 ns・0 B(3.73 倍) |
+| 満杯での追加(1,024 件) | 14.44 ns・48 B | 247.4 ns・0 B(17.1 倍) | **47.57 ns・0 B(3.29 倍)** |
+
+- 当たりは 0.19 倍。追加は確保が消えるが、追い出す要素を探すぶん遅い
+- **当たりが追加よりずっと多い使い方に限る。** 当たり 1 回で 9.5 ns 得をし、追加 1 回で 33 ns(8 個だけ見る形)損をするので、当たりが追加の 4 倍あれば元が取れる
+- 全部見る形は件数に比例して遅くなる。件数が大きいなら 8 個だけ見る
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 当たりは時刻印を書くだけ。連結リストの付け替えをしない
+public bool TryGet(int key, out int value)
+{
+    ref var index = ref CollectionsMarshal.GetValueRefOrNullRef(map, key);
+    if (Unsafe.IsNullRef(ref index))
+    {
+        value = 0;
+        return false;
+    }
+
+    stamps[index] = ++clock;
+    value = values[index];
+    return true;
+}
+
+// 満杯での追加: 8 か所だけ見て、時刻印の最も古いものを追い出す
+var index = random.Next(capacity);
+for (var i = 1; i < 8; i++)
+{
+    var candidate = random.Next(capacity);
+    if (stamps[candidate] < stamps[index])
+    {
+        index = candidate;
+    }
+}
+```
+
+**ユースケース:** 解析結果・変換結果のキャッシュ、接続やハンドルの再利用、読みの多いメタデータのキャッシュ。
+
+**注意:** 8 個だけ見る形は正確な LRU ではない(古い方から 8 番目以内とは限らないものを追い出すことがある)。追い出す順を厳密に守る必要があるなら連結リストのまま。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/LruTouchBenchmark.cs) / [測定結果](benchmarks/results/COL-10-StampedLru.md)
+
+---
+
 ## 🔤 TXT: 文字列・フォーマット
 
 ### 🔤 TXT-01: ルックアップテーブルによる整形・変換
@@ -3380,7 +3830,7 @@ public readonly struct Measure : ISpanFormattable
 
 80 B は結果文字列そのもの(=これ以上減らせない下限)。`string.Create` は結果 1 個ぶんの確保だけで最速。→ [測定結果](benchmarks/results/TXT-07-StringCreate.md)
 
-**注意:** `string.Create` は**長さを事前に確定できる**ことが前提。確定できない場合は TXT-02(ValueStringBuilder)を使う。
+**注意:** `string.Create` は**長さを事前に確定できる**ことが前提。確定できない場合は TXT-02(ValueStringBuilder)を使う。長さを知るために一度スタックの領域へ書いてから作る形は、**スタックに収まるときだけ得**(4 件 31.9 ns・440 B → 28.2 ns・112 B の 0.88 倍)で、収まらずに 2 回書くと **343 ns(1.58 倍)** に遅くなる。どちらの長さでも、スタックの領域から始めてプールで伸ばす `DefaultInterpolatedStringHandler` の方が速い(25.9 ns・206 ns)→ [測定結果](benchmarks/results/TXT-07-StringCreate.md)
 
 **補間ハンドラを自作するときの穴の型:** `AppendFormatted<T>` で `T` が `ISpanFormattable` かを**型引数だけで**判定すると、穴の型が `object` / `IFormattable` / `Nullable<>` のとき、中身が `int` や `DateTime` でも `TryFormat` に乗らず文字列を作ってしまう。標準の `DefaultInterpolatedStringHandler` と同じく `value is ISpanFormattable` の実行時判定を 1 か所に置く(値型の穴では JIT が判定と箱を消す)。参考実測(Zen 3 機)で `object` に入れた `int` が **36.5 ns・32 B → 16.7 ns・0 B**、`int?` が **55.1 ns・56 B → 43.3 ns・24 B**。TXT-11 の型別高速パスと同じ考え方。
 
@@ -3601,6 +4051,90 @@ public static string Convert(object value) => value switch
 
 **リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/ObjectToStringBenchmark.cs) / [測定結果](benchmarks/results/TXT-11-ObjectToStringFastPath.md)
 
+### 🔤 TXT-12: `double` の整数値・小数 2 桁の先回り整形
+
+**目的:** 金額や割合のように整数値か小数 2 桁で終わる `double` を、100 倍した整数の整形で書き、最短表現の計算を省く。
+
+**効果(実測、net11 / x86-64-v4、`TryFormat` で `Span<char>` へ、InvariantCulture):**
+
+| 値 | 既定の書式 | 先回り | `"0.##"` | 先回り |
+|---|---:|---:|---:|---:|
+| 整数値 | 30.28 ns | **4.86 ns(0.16)** | 58.49 ns | **4.36 ns(0.07)** |
+| 小数 2 桁 | 37.52 | **6.07(0.16)** | 58.70 | **5.96(0.10)** |
+| 桁がいっぱいの値 | 59.65 | 60.14(1.01) | 55.14 | **5.94(0.11)** |
+
+- NativeAOT は標準の整形が重いぶん差が広がる: 既定の書式で整数値 50.36 → **7.92 ns**、小数 2 桁 61.64 → **7.18 ns(0.12)**、`"0.##"` は 3 種とも **0.09 倍**。net10 も同じ並び(小数 2 桁 39.99 → 6.02 ns)
+- **既定の書式で、桁がいっぱいの値は先回りの判定のぶん遅くなる**(net10 61.16 → 62.07 ns、AOT 77.43 → 78.15 ns。net11 は重なる)。それでも整数値か小数 2 桁の値が 4% あれば元が取れる(AOT では 2%)
+- 整数値だけの先回り(`(long)value == value` なら `long` で書く)は 2.98 ns でさらに速いが、小数 2 桁には効かない
+- 出力は標準の整形と同じ文字列(800 万個の値と 2 つの書式で、net10 と net11 で確認)。`"0.##"` の先回りは丸めの境目に近い値を標準の整形へ回す
+
+**AOT:** ✅ 問題なし(上のとおり差は JIT より大きい)
+
+**実装例:**
+
+```csharp
+// ✅ 100 倍して整数に戻る値は、整数の整形に小数点を足して書く
+var scaled = value * 100;
+if (Math.Abs(scaled) < 1e15)
+{
+    var integer = (long)Math.Round(scaled);
+    if ((integer / 100.0 == value) && ((integer != 0) || !double.IsNegative(value)))
+    {
+        return TryFormatScaled(integer, destination, out charsWritten);
+    }
+}
+
+// ❌ 整数値でも小数 2 桁でも、毎回最短表現を計算する
+return value.TryFormat(destination, out charsWritten, default, CultureInfo.InvariantCulture);
+```
+
+**ユースケース:** 金額・単価・割合を JSON や CSV に書く経路、計測値のログ出力。
+
+**注意:** カルチャを持つ書式(`"N2"`、桁区切り)や指数表記の値には使えない。この形が書くのは InvariantCulture の小数点だけ。
+
+**リポジトリ内実装:** [DoubleFormatter.cs](src/PerformancePatterns/Txt/DoubleFormatter.cs) / [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Txt/DoubleFormatterBenchmark.cs) / [測定結果](benchmarks/results/TXT-12-DoubleFormatter.md)
+
+---
+
+### 🔤 TXT-13: 固定桁数の数字列の一括解析
+
+**目的:** 桁数が決まった UTF-8 の数字列(日付・時刻・伝票番号の 8 桁)を、`int.TryParse` を通さず 1 回の 8 バイト読み込みで検査して整数にする。
+
+**効果(実測、net11 / x86-64-v4、UTF-8 の 8 桁を 1 つ):**
+
+| 形 | 時間 | 比率 |
+|---|---:|---:|
+| `int.TryParse(span, NumberStyles.None, …)` | 5.98 ns | 1.00 |
+| 1 桁ずつ、数字でなければすぐ終える | 2.92 ns | 0.49 |
+| 1 桁ずつ、誤りは最後にまとめて判定 | 4.18 ns | 0.70 |
+| **8 桁を `ulong` 1 つで** | **1.95 ns** | **0.33** |
+
+- 1 桁ずつのループでも半分になる。8 桁を 1 回の形は、検査(各バイトが `'0'`〜`'9'` か)と変換をそれぞれ定数の足し引きと掛け算 2 回で済ませる
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 8 桁を ulong 1 つで読み、検査と変換を 1 度に行う(リトルエンディアン前提)
+var digits = BinaryPrimitives.ReadUInt64LittleEndian(text);
+var valid = (((digits + 0x4646464646464646) | (digits - 0x3030303030303030)) & 0x8080808080808080) == 0;
+digits -= 0x3030303030303030;
+digits = (digits * 10) + (digits >> 8);
+value = (int)((((digits & 0x000000FF000000FF) * 0x000F424000000064)
+    + (((digits >> 16) & 0x000000FF000000FF) * 0x0000271000000001)) >> 32);
+return valid;
+```
+
+**ユースケース:** 固定長レコードの日付(`yyyyMMdd`)・時刻・番号の欄、TXT-09 の固定長整形の逆。
+
+**注意:**
+
+- `int.TryParse` は末尾の NUL を許す(`NumberStyles.None` でも `"1234567\0"` が通る)。手書きの形は通さないので、同じ結果にそろえるならそこを決める
+- 8 桁を 1 回の形はリトルエンディアンが前提。符号・空白・桁数の違う欄は 1 桁ずつのループにする
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/FixedDigitsBenchmark.cs) / [測定結果](benchmarks/results/TXT-13-FixedDigits.md)
+
 ---
 
 ## 🔄 ASY: 非同期
@@ -3795,7 +4329,9 @@ public void Notify()
 **設計上の要点:**
 
 - **待つ `Task` は次回時刻の計算より先に取る。** 後に読むと、計算の間の `Notify()` で差し替わった新しい TCS を待つことになり、追加したジョブに待機の上限まで気づかない
-- **`Task.WhenAny(…, Task.Delay(…))` でなく `WaitAsync` で待つ。** `WhenAny` の形では、起こされた後も `Task.Delay` のタイマーが期限まで残り、通知の数だけ溜まる。`SuppressThrowing` は時間切れとキャンセルで例外を投げずに次の周へ進める
+- **`Task.WhenAny(…, Task.Delay(…))` でなく `WaitAsync` で待つ。** `WhenAny` の形では、起こされた後も `Task.Delay` のタイマーが期限まで残り、通知の数だけ溜まる。`SuppressThrowing` は時間切れとキャンセルで例外を投げずに次の周へ進める。待つ前に起こした 1 回で、**449.3 ns・896 B → 70.3 ns・264 B(0.16 倍)**
+- **起こす回数が多いなら、タイマー 1 個を使い回す `IValueTaskSource<bool>` で待つ。** 待つたびに `Timer.Change` で期限を付け直し、`ManualResetValueTaskSourceCore<bool>` で完了させる形([`WakeSource`](benchmarks/PerformancePatterns.Benchmarks/Lab/SchedulerWaitBenchmark.cs))は **53.7 ns・0 B(0.12 倍)**。待てるのは 1 つのループだけ。前の待ちの時間切れが遅れて届くと次の待ちが早く終わることがあるので、起きるたびに時刻を確かめる
+- **時間つきの `SemaphoreSlim.WaitAsync` で待たない。** 469.6 ns・720 B で、`WhenAny` の形と変わらない
 - **待機時間には上限を設ける**(例: 1 時間)。長時間待機はシステム時刻変更やドリフトの影響を受けやすい
 - 発火判定用の時刻取得は SYS-01(TickCount64 / GetTimestamp)に従い単調クロックを使う
 - 発火対象リストは毎周 `Clear()` して使い回す。継続は `ContinueWith(static (t, state) => ..., this, ...)` の static + state 形(DSP-04)にする
@@ -3914,6 +4450,48 @@ if (delay.IsCanceled)
 
 **注意:** `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` を付けたメソッドと、await の前で stackalloc を使う async メソッドも、11.0.0 では runtime-async になり、動きは off と同じだった(公式の文書の「プールするビルダーは対象外」、仕様の「localloc を禁じる」と違う。ビルダーの属性を無視することは [dotnet/roslyn#84061](https://github.com/dotnet/roslyn/issues/84061) で議論中)。止め方は `Features` から `runtime-async=on` を外すことで、文書の `<UseRuntimeAsync>false</UseRuntimeAsync>` は効かない。IL を書き換える道具は runtime-async の IL に対応した版が要る(例: [open-telemetry/opentelemetry-dotnet-instrumentation#5447](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/issues/5447))。→ [測定結果](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md)
 
+### 🔄 ASY-10: `AsyncLocal` は入れ物を 1 度だけ入れる
+
+**目的:** 何度も書き替える `AsyncLocal<T>` の値を、参照型の入れ物に入れて 1 度だけ設定し、書き込みのたびの実行コンテキストの作り直しをなくす。
+
+**効果(実測、net11 / x86-64-v4、1 回の書き込み・読み出し):**
+
+| | ほかの `AsyncLocal` 0 個 | 4 個 |
+|---|---:|---:|
+| 値を入れ替える(基準) | 12.20 ns・112 B | 20.56 ns・208 B |
+| 同じ参照を入れ直す | 1.02 ns・0 B(0.08) | 1.89 ns・0 B(0.09) |
+| **入れ物の中を書き替える** | **0.96 ns・0 B(0.08)** | **2.10 ns・0 B(0.10)** |
+| 読む | 0.95 ns | 2.00 ns |
+
+- `Value` に違う値を入れると、`ExecutionContext` を写して作り直す。同じ参照なら作り直さない
+- **ほかの `AsyncLocal` が増えると読むのも遅くなる**(0.95 → 2.00 ns)。流れごとの値は 1 つの `AsyncLocal` の入れ物にまとめる
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+internal sealed class AmbientState
+{
+    public int Value;
+}
+
+private static readonly AsyncLocal<AmbientState?> Current = new();
+
+// ❌ 書くたびに実行コンテキストを作り直す(112 B)
+valueLocal.Value = id;
+
+// ✅ 入れ物は流れの最初に 1 度だけ入れ、あとは中を書き替える
+Current.Value ??= new AmbientState();
+Current.Value.Value = id;
+```
+
+**ユースケース:** 要求ごとの相関 ID・トランザクション・ログの文脈を、流れの途中で何度も更新する所。
+
+**注意:** 入れ物の中の変更は、その入れ物を受け継いだすべての流れから見える(`Task.Run` で分かれた子の流れや、`await` の後の続きも同じ入れ物を指す)。子の流れで別の値にしたいなら、その流れで新しい入れ物を入れる。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/AsyncLocalWriteBenchmark.cs) / [測定結果](benchmarks/results/ASY-10-AsyncLocalWrite.md)
+
 ---
 
 ## 🔒 CON: 並行・同期
@@ -3969,6 +4547,7 @@ public static void EnsureInitialized()
 
 **注意:**
 
+- **済んだ後も何度も呼ばれるなら、先に `Volatile.Read` で読んでから `Interlocked` に入る。** `Interlocked` は値が変わらなくてもキャッシュラインを排他で取る。既にその値の変数で、1 スレッドは **3.91 → 0.22 ns(0.06 倍)**、4 スレッドが同じ変数を叩くと **31.0 → 0.47 ns(0.02 倍)**。→ [測定結果](benchmarks/results/CON-01-DisposeGuard.md)
 - **スレッド安全が不要な型(単一スレッド前提の ref struct 等)では素の bool が最速(0.40ns)でありそれで十分。** このパターンは「スレッド安全な排他が必要な場合に lock を使わない」ための選択
 - `Interlocked` に bool オーバーロードはないため `int`(0/1)で表現する。bool 風に包むなら true を -1(全ビット 1)で持つ AtomicBoolean 形が定石
 - `Exchange` 版は「初期化完了を待たずに帰る」ことに注意。完了待ちが必要なら `Lazy<T>` または lock + 二重チェックを使う
@@ -4098,6 +4677,182 @@ private readonly long[] strided = new long[workerCount * 16];   // 16 * 8 = 128 
 - キャッシュライン幅はハードウェア依存。本項の実測は Zen 3(64 バイトライン + 隣接ラインプリフェッチ)での値
 
 ---
+
+### 🔒 CON-04: `Parallel` はまとまりで分ける
+
+**目的:** `Parallel.For` で配列を処理するとき、要素ごとにデリゲートを呼ばず、コアの数のまとまりに分けて各まとまりを逐次のループ(SIMD 可)で処理する。
+
+**効果(実測、net11 / x86-64-v4、24 論理コア):**
+
+`int` の合計(1 件の仕事がとても軽い):
+
+| 件数 | 逐次(SIMD) | 要素ごと | **まとまり** | PLINQ `Sum` |
+|---:|---:|---:|---:|---:|
+| 1 万 | 0.46 µs | 27.0 µs(58.6 倍) | 5.0 µs(10.9 倍) | 10.7 µs(23.4 倍) |
+| 10 万 | 4.99 µs | 47.1 µs(9.46 倍) | 9.56 µs(1.92 倍) | 32.3 µs(6.47 倍) |
+| 100 万 | 50.8 µs | 181 µs(3.57 倍) | **17.8 µs(0.35)** | 174 µs(3.43 倍) |
+| 1,000 万 | 587 µs | 1,617 µs(2.76 倍) | **401 µs(0.68)** | 1,547 µs(2.64 倍) |
+
+1 件が 14 ns ほどの計算(`Math.Sin` と `Math.Exp`):
+
+| 件数 | 逐次 | 要素ごと | `Partitioner.Create` | **まとまり** |
+|---:|---:|---:|---:|---:|
+| 1,000 | 4.52 µs | 20.9 µs(4.63 倍) | 59.0 µs(13.1 倍) | 9.97 µs(2.21 倍) |
+| 1 万 | 54.6 µs | 46.7 µs(0.85) | 63.8 µs(1.17 倍) | **22.3 µs(0.41)** |
+| 10 万 | 564 µs | 144 µs(0.26) | **97.3 µs(0.17)** | 149 µs(0.26) |
+
+- 軽い合計では、**要素ごとと PLINQ はどの長さでも逐次より遅い**。まとまりで分けると 100 万件から逐次に勝つ(1,000 万件ではメモリの読み出しで頭打ちになり 0.68 倍)
+- 1 件の仕事が重いほど要素ごとでも速くなる(計算では 1 万件から)。それでも 1 万件ではまとまりが要素ごとの 0.48 倍。**1 件の仕事が軽いほど、まとまりで分ける**
+- 並べて得をするのは、逐次で数十 µs 以上かかる量から。それより短い処理は並べない
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ❌ 要素ごとにデリゲートを呼び、合計を共有する
+Parallel.For(0, source.Length, () => 0, (i, _, local) => local + source[i], ...);
+
+// ✅ コアの数に分け、各まとまりはベクトル化した逐次の合計にする
+var workers = Environment.ProcessorCount;
+var results = new int[workers];
+Parallel.For(0, workers, i =>
+{
+    var start = (int)((long)source.Length * i / workers);
+    var end = (int)((long)source.Length * (i + 1) / workers);
+    results[i] = Sum(source.AsSpan(start, end - start));
+});
+return Sum(results);
+```
+
+**ユースケース:** 大きな配列の集計・変換、画像や行列の行ごとの処理、要素数の多いバッチの検証。
+
+**注意:** まとまりの数を固定すると、まとまりごとに仕事の重さが違う入力では遅いまとまりに引きずられる。重さがばらつくなら `Partitioner.Create(0, length)` に任せる(10 万件の計算で 0.17 倍)。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/ParallelSumBenchmark.cs) / [測定結果](benchmarks/results/CON-04-ParallelChunk.md)
+
+---
+
+### 🔒 CON-05: 受け渡しの前に短く待つ
+
+**目的:** 2 つのスレッドが交互に仕事を渡す所で、すぐ来るはずの合図をカーネルの待機で待たず、短く回って待ち、カーネルの待機と起床の往復を避ける。
+
+**効果(実測、net11 / x86-64-v4、2 スレッドの往復 1 回。返事を作る時間ごと):**
+
+| 合図 | 返事 0 µs | 返事 2 µs | 返事 20 µs |
+|---|---:|---:|---:|
+| `AutoResetEvent` | 7.07 µs | 10.26 µs | 28.39 µs |
+| `SemaphoreSlim` | 0.25〜0.27 µs | **2.36 µs(0.23)** | **20.41 µs(0.72)** |
+| `ManualResetEventSlim`(回らない) | 6.83 µs | 11.20 µs | 28.82 µs |
+| `ManualResetEventSlim`(既定) | 0.13〜0.18 µs | **2.29 µs(0.22)** | 25.59 µs(0.90) |
+| `ManualResetEventSlim`(2,047 回まで回る) | 0.21 µs | **2.30 µs(0.22)** | **20.24 µs(0.71)** |
+| 時間で上限を決めて回る(下の例) | 0.27 µs | **2.27 µs(0.22)** | **20.36 µs(0.72)** |
+
+- 返事が数 µs で来るなら、回ってから眠る形はどれも `AutoResetEvent` の 0.22〜0.23 倍。**既定は `SemaphoreSlim` か `ManualResetEventSlim`**
+- **返事が長いときは、時間で上限を決めて回る。** 返事 20 µs では、`ManualResetEventSlim` の既定は回り終えて眠ってしまい 25.6 µs、時間で決める形と長く回る形は 20.2〜20.4 µs
+- 返事 0 µs の行は、Zen 5 と Zen 5c の混在で揺れる(2 回の測定の範囲)
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 前の待ちから 50 µs 以内なら、25 µs までは回って待ち、来なければ眠る
+public void Wait()
+{
+    var start = Stopwatch.GetTimestamp();
+    if ((start - lastWait) < BurstTicks)
+    {
+        do
+        {
+            if (Volatile.Read(ref state) == Signaled)
+            {
+                break;
+            }
+
+            Thread.SpinWait(4);
+        }
+        while ((Stopwatch.GetTimestamp() - start) < SpinTicks);
+    }
+
+    if (Interlocked.CompareExchange(ref state, Parked, Empty) == Empty)
+    {
+        handle.WaitOne();
+    }
+
+    Volatile.Write(ref state, Empty);
+    lastWait = Stopwatch.GetTimestamp();
+}
+```
+
+**ユースケース:** 生産者と消費者が 1 対 1 で往復するパイプライン、要求と応答を別スレッドで受け渡す所、ゲームや音声の処理ループ。
+
+**注意:** 回っている間は 1 コアを使う。コアが足りない環境や、待つ側が多い所では回らない形(`AutoResetEvent` や `SemaphoreSlim.WaitAsync`)にする。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/HandoffSpinBenchmark.cs) / [測定結果](benchmarks/results/CON-05-HandoffSpin.md)
+
+---
+
+### 🔒 CON-06: 読みが多い値のスナップショット
+
+**目的:** 何本ものスレッドが読み、まれに書かれる複数フィールドの値(設定・統計・経路表)を、ロックなしで読めるようにする。
+
+**効果(実測、net11 / x86-64-v4、`long` 4 つの値):**
+
+| 持ち方 | 読み(1 スレッド) | 読み(4 スレッド) | 書き |
+|---|---:|---:|---:|
+| `lock` | 9.89 ns | 164.8 ns | 10.40 ns |
+| **番号(seqlock)** | **1.27 ns(0.13)** | **2.92 ns(0.02)** | 10.98 ns・0 B |
+| **差し替え(不変の入れ物)** | **0.84 ns(0.08)** | **1.99 ns(0.01)** | 3.80 ns・48 B |
+
+- 4 スレッドで読むと `lock` は 1 スレッドの 17 倍に遅くなるが、番号と差し替えはほとんど変わらない
+- **選び方: まれに書くなら差し替え。書くときに確保したくないなら番号**(書きは `lock` と同じ程度)
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ✅ 差し替え: 書くたびに新しい入れ物を作り、参照 1 つを入れ替える
+private Snapshot current = new(default);
+
+public StateValue Read() => Volatile.Read(ref current).Value;
+
+public void Write(StateValue value) => Volatile.Write(ref current, new Snapshot(value));
+
+// ✅ 番号: 書く側は奇数にしてから書き、偶数に戻す。読む側は前後で番号が同じときだけ使う
+public StateValue Read()
+{
+    var spinner = default(SpinWait);
+    while (true)
+    {
+        var before = Volatile.Read(ref version);
+        if ((before & 1) == 0)
+        {
+            var copy = value;
+            Volatile.ReadBarrier();
+            if (version == before)
+            {
+                return copy;
+            }
+        }
+
+        spinner.SpinOnce();
+    }
+}
+```
+
+**ユースケース:** 実行中に差し替わる設定、監視用の統計値、読み取り専用の経路表・権限表。
+
+**注意:**
+
+- 番号の形は `Volatile.ReadBarrier`・`Volatile.WriteBarrier`(.NET 10 から)を使う。**番号を確かめるまで、読んだ値を使わない**(書きの途中の値を読むことがある)
+- 番号の形で書く側が複数あるなら、書く側どうしは `lock` でそろえる
+- 差し替えは、入れ物の中身を後から書き替えない(読む側が古い参照を持ち続けていても壊れないため)
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/SnapshotReadBenchmark.cs) / [測定結果](benchmarks/results/CON-06-SnapshotRead.md)
+
+---
 ## 🖥️ SYS: システム・OS 機能
 
 ### 🖥️ SYS-01: 低コストの時刻・経過時間取得
@@ -4122,6 +4877,45 @@ private readonly long[] strided = new long[workerCount * 16];   // 16 * 8 = 128 
 - テスト容易性が必要な箇所は `TimeProvider`(.NET 8+)で抽象化し、ホットパスのみ直接 API を使う
 
 **ユースケース:** キャッシュの有効期限、レートリミッタ、リトライ・タイムアウト管理、簡易メトリクス。
+
+### 🖥️ SYS-02: 聞き手がいないときは測らない
+
+**目的:** `System.Diagnostics.Metrics` の計測を、`Instrument.Enabled` で聞き手がいるときだけ行い、時刻の取得と記録の呼び出しを省く。
+
+**効果(実測、net11 / x86-64-v4、`Histogram<double>` にタグ 1 つで記録):**
+
+| | いつも測る | `Enabled` を見てから測る | 仕事だけ |
+|---|---:|---:|---:|
+| 聞き手なし | 41.67 ns | **1.69 ns(0.04)** | 1.62 ns |
+| 聞き手あり | 41.98 | 42.08(1.00) | 1.64 |
+
+- 聞き手がいないとき、測る費用はほぼ消える(仕事だけとの差 0.07 ns)
+- 聞き手がいるときの `Enabled` の確認は測れない大きさ
+
+**AOT:** ✅ 問題なし
+
+**実装例:**
+
+```csharp
+// ❌ 聞き手がいなくても時刻を取り、記録を呼ぶ
+var start = Stopwatch.GetTimestamp();
+var result = Work();
+histogram.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
+
+// ✅ Enabled を先に見る
+var start = histogram.Enabled ? Stopwatch.GetTimestamp() : 0;
+var result = Work();
+if (start != 0)
+{
+    histogram.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
+}
+```
+
+**ユースケース:** ライブラリの中の所要時間・件数の計測、OpenTelemetry で集めるかどうかが配置先で決まるメトリクス。
+
+**注意:** `Enabled` は聞き手が付いた後に `true` になる。値を取る前に 1 回だけ見て、測り始めと記録で同じ判断を使う(途中で変わっても記録を呼ばないだけで済む)。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/MetricsGateBenchmark.cs) / [測定結果](benchmarks/results/SYS-02-MetricsGate.md)
 
 ---
 
@@ -4278,6 +5072,7 @@ Holder フィールドターゲットはコンパイル済みクロージャに�
 | enum 特化 | 名前スイッチの適用 + ToString は switch 定数返し | TXT-10 / COL-04 に帰着 |
 | コレクション変換 | 容量確定 + `SetCount` + Span 直書きループ | COL-01 / COL-06 |
 | 変更通知・イベント | EventArgs の static readonly 焼き込み + 購読数に応じた形 | DSP-03 / DSP-04 |
+| 型ごとのメタデータ表 | 型には `Instance` だけを置き、表は入れ子の型へ(型の初期化子を分ける) | LAB-TypeInitGranularity(起動 0.47 倍、AOT 0.40 倍) |
 
 **❌ 生成してはいけないコード(アンチ生成):** typeof キャッシュ(R-01)、無条件 Frozen 化(R-08)、性能目的 readonly(R-10)、CopyBlock 置換(R-14)、手書き桁詰め(R-16)、Call 置換(R-17)、手動 ref 走査(R-02)、自前ハッシュループ(BIT-04)、実行時 Type キー辞書の主経路化(TYP-01)。一覧と理由は[生成コードパターン集](docs/generated-code-patterns.md)の第 9 節。
 
@@ -4329,6 +5124,57 @@ var instance = Invoker.Invoke(boxedValue);
 - ②は `PublishAot=true` のプロジェクトを `dotnet run` したときに出る(発行していないので JIT のまま)。②と③は `RuntimeFeature` では同じ値で、JIT の有無は `JitInfo.GetCompiledMethodCount()`(③だけ 0。ReadyToRun で発行したアプリも 0 にならない)で見分ける
 - `Invoker` 系は .NET 8 以降。`net8.0` を含む多ターゲットでは、コレクション式の `Span` 渡しでコンパイラが internal な `InlineArray` 型を生成し、DLL が 3〜4 KB 増える
 - 💥 包まなくなると `Type.Missing`・インデクサー・自作 `ConstructorInfo` などで例外の型が変わる。AOT の経路を JIT の経路(Emit 版は包まない)に揃える向きの変更として扱う
+
+### 🏭 GEN-04: 構造体のビジターに展開させる生成コード
+
+**目的:** 型のメンバーを順に処理するコード(チェックサム・書き出し・比較)を、処理ごとに生成せず、**メンバーの並びだけ**を `Accept<TVisitor>(ref TVisitor)` として生成し、処理は構造体のビジターで書く。
+
+**効果(実測、6 メンバーの型 1 つを処理):**
+
+| 形 | net11 / x86-64-v4 | NativeAOT |
+|---|---:|---:|
+| 手書き | 1.64 ns | 1.86 ns |
+| **構造体のビジター** | **1.67 ns(1.02)** | **3.09 ns(1.66)** |
+| インターフェースのビジター(1 種類) | 2.70 ns(1.65) | 9.51 ns(5.10) |
+| インターフェースのビジター(4 種類が混ざる) | 8.24 ns(5.04) | 12.53 ns(6.72) |
+| 取得関数の表(`Func<T, object>[]`) | 17.48 ns・120 B(10.7) | 17.73 ns・120 B(9.51) |
+
+- JIT では構造体のビジターが手書きと重なる(型引数ごとに特殊化され、`Visit` がインライン化される)
+- **NativeAOT では手書きの 1.66 倍**になるが、インターフェースのビジターの 0.33 倍
+- **値を `object` で受ける表は作らない。** 値型が箱に入り、最も遅い
+
+**AOT:** ✅ 問題なし(上のとおり手書きとの差は JIT より大きい)
+
+**実装例:**
+
+```csharp
+public interface IMemberVisitor
+{
+    void Visit(int value);
+
+    void Visit(string value);
+}
+
+// ✅ 生成するのはメンバーの並びだけ。訪れる側は型引数の構造体
+internal readonly struct OrderShape(Order order) : IMemberShape
+{
+    public void Accept<TVisitor>(ref TVisitor visitor)
+        where TVisitor : struct, IMemberVisitor
+    {
+        visitor.Visit(order.Id);
+        visitor.Visit(order.Name);
+    }
+}
+
+// ❌ 取得関数の表(値が object で返り、値型は箱に入る)
+static readonly Func<Order, object>[] Getters = [static x => x.Id, static x => x.Name];
+```
+
+**ユースケース:** Source Generator が作るチェックサム・等値比較・シリアライズ・差分検出。処理の種類が増えても生成するコードは 1 つで済む。
+
+**注意:** 訪れる側を参照型やインターフェースの変数で渡すと特殊化されず、インターフェースのビジターの数字になる。`ref` で構造体のまま渡す。
+
+**リポジトリ内実装:** [ベンチマーク](benchmarks/PerformancePatterns.Benchmarks/Lab/ShapeVisitorBenchmark.cs) / [測定結果](benchmarks/results/GEN-04-ShapeVisitor.md)
 
 ---
 
@@ -4400,6 +5246,7 @@ var instance = Invoker.Invoke(boxedValue);
 | Type キーのハッシュ取得元(TYP-07) | `TypeHandle.Value` が仮想 `GetHashCode` 比 hit 0.62 倍 | **順位が反転する。** 仮想呼び出しが 3 者中最速になる(型グラフが閉じているため静的に脱仮想化される)。それに対し handle は hit 1.08 倍 / miss 1.19 倍、identity は 1.18 倍 / 1.23 倍 | **素の `type.GetHashCode()` を使う。** ハンドル手法はここでは悪化要因。なお 8 バイト整列は AOT でも成立するので `>> 3` 自体は正しいまま、割に合わなくなるだけ |
 | Type キー辞書のキー型(TYP-07 補遺) | `RuntimeTypeHandle` キーが hit 0.72 倍、`TypeHandle.Value` の class comparer も同値 | **前提は変わらず差が広がる。** `Dictionary<Type>` は comparer へのインターフェース呼び出しが devirt されず JIT の 2 倍遅くなり、`RuntimeTypeHandle` キーは値型キー経路のまま hit 0.50 倍・miss 0.62 倍。class comparer は 0.94 / 1.03 倍(ディスパッチ形 1.11 倍)で無効 | **AOT を出荷するなら `RuntimeTypeHandle` キー(ALC の回収がなければ `IntPtr` キー)。** comparer 方式は選ばない |
 | エスケープ解析と PGO に頼る 0 B(STK-03・STK-06・net10 の表) | 単相の `IEnumerable<int>` は配列の 1.06 倍・0 B、メソッドの外へ出ない `new byte[16〜256]` は 0 B | **実測: インライン化と PGO の差で確保する。** 単相の `IEnumerable<int>` は 15.3 倍・32 B。`new byte[N]` は同じメソッドの中だけで使えば 0 B だが、属性のない小さいヘルパー(`Span` を受けて埋めて足す)に渡すと 40〜280 B(JIT はそのヘルパーをインライン化して 0 B)。逃げないボックスは 0 B | AOT で出すなら struct 列挙子(STK-03、AOT でも 0.99 倍・0 B)と `stackalloc`(STK-06、0 B)を手で書く。→ [測定結果](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
+| 型引数で組む連鎖(DSP-07) | 1,024 件で構造体 1.16 倍、デリゲート 1.90 倍、LINQ 2.58 倍(手書き比) | **実測: デリゲートと LINQ だけが重くなる。** デリゲート 6.97 倍、LINQ 39.8 倍に対し、構造体は 1.10 倍のまま | 組み方がコンパイル時に決まる連鎖は構造体で組む |
 
 **逆に AOT で有利になる項目(実測):** TYP-04 / TYP-06 のような型初期化子ベースのキャッシュや静的テーブルは、確かに初回から最適化済みで動く。cold-start プローブでは AOT が**バッチ 1 の時点で定常値 1.20 ns** に到達しその後まったく動かないのに対し、JIT は到達までに約 1 万回の呼び出しを要し、途中で **1 呼び出しあたり 3,418 ns の Tier1 再コンパイルのスパイク**を通過する。AOT の定常値自体も **2.9 倍高速**(1.20 対 3.45 ns)。ただし AOT で型別成果物を事前計算すべき理由としてより強いのは代替手段の方で、呼び出し箇所でリフレクションによって再計算すると **AOT では約 125 ns/回、JIT では約 4.85 ns/回** — 約 26 倍悪く、しかも改善しない。→ [測定結果](benchmarks/results/LAB-AotAssumptions.md)。値が実行ファイルに焼き込まれるのは**発行時に計算できる初期化子だけ**で、計算できないものが 1 つでもある型は実行時の初期化になり、静的な読み出しのたびに初期化済みの確認が入る([AOTS-11](docs/aot-compatibility.ja.md#aots-11-プロジェクト設定と-ci-検証))。なお R-01(`typeof` 演算子自体のキャッシュ)の部分は AOT で**未検証**。
 
@@ -4422,7 +5269,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-07 | 候補 2〜3 文字での `SearchValues` | `IndexOfAny(char, char)` 専用オーバーロードが速い |
 | R-08 | `FrozenDictionary` の無条件採用 | 構築 5〜11 倍、検索が速いのは 0 から連続した int・列挙・`(Type, Type?)` のキーだけ |
 | R-09 | Span で書ける処理の `fixed` ポインタ化 | 同速か遅い(固定コストが載る) |
-| R-10 | readonly フィールド化による JIT 最適化の期待 | インライン化される限り差は測定不能 |
+| R-10 | readonly フィールド化による JIT 最適化の期待 | インライン化される限り差は測定不能(型引数の大きな構造体をインライン化されずに呼ぶなら逆に遅い → MEM-04) |
 | R-11 | static メソッド直バインドデリゲートの保持 | thunk 経由で最も遅い呼び出し形態になりうる |
 | R-12 | 反復目的の ref フィールドカーソル(C# 11) | Span + for と同速(1.00 倍)で、カーソルで 1 個ずつ読むと 1.32 倍遅い |
 | R-13 | 性能目的の pinned(POH)バッファ化 | fixed は実測無料、POH 確保は 17.5 倍 + Gen2 |
@@ -4434,7 +5281,7 @@ var instance = Invoker.Invoke(boxedValue);
 | R-19 | パターンとしての「P/Invoke 高速化」(LibraryImport / SuppressGCTransition) | LibraryImport は標準の宣言方法、SuppressGCTransition は利得なし |
 | R-20 | `[UnscopedRef]` による ref 返しアクセサ(性能目的) | get/set ペア比 1.02〜1.07 倍・両機とも信頼区間重複で改善なし(コードサイズ差はアラインメント nop) |
 | R-21 | `Unsafe.ByteOffset` による ref からの index 復元 | index を持ち回る形の 1.45〜1.52 倍・コードも大きい(R-02 と同じ結論) |
-| R-22 | 汎用キーの自作ハッシュ表(ankerl::unordered_dense 方式) | 出典の 3.8 倍高速と逆に、`Dictionary` より 1.48 倍遅い(x86-64-v3 でも遅い)。差の大半は `Dictionary` が string に使う非ランダム化のハッシュで、自作表は公開 API でそれを呼べない |
+| R-22 | 汎用キーの自作ハッシュ表(ankerl::unordered_dense 方式) | 出典の 3.8 倍高速と逆に、`Dictionary` より 1.48 倍遅い(x86-64-v3 でも遅い)。差の大半は `Dictionary` が string に使う非ランダム化のハッシュで、自作表は公開 API でそれを呼べない(文字列のキーの話。ばらばらの int のキーは COL-04) |
 | R-23 | InlineArray + ヒープスピルの小容量リスト(SmallVec) | 溢れると容量指定 `List<T>` に 1.76 倍負け・確保も多い。上限既知なら STK-08 で足りる |
 | R-24 | 単一プロセスで見えた net11 の遅れに合わせたコードの組み替え | net11 の遅れ 10 件中 5 件が別プロセスで消えた。原因は配置・PGO のブロック配置・遠い呼び出し形で、生成コードの退行ではない |
 
@@ -4484,6 +5331,7 @@ var instance = Invoker.Invoke(boxedValue);
 | テキスト/バイナリ分割 | SEQ-01 |
 | Stream との構造体 I/O | SEQ-02 |
 | Stream を自作するときの上書き範囲 | SEQ-06 |
+| 小さいファイルを丸ごと読む | SEQ-07 |
 | 全体をマテリアライズしないシーケンス処理 | SEQ-03 |
 | 型ベースマップの高速読み取り | TYP-01 |
 | 値型の辞書キー比較 | TYP-02 |
@@ -4491,6 +5339,7 @@ var instance = Invoker.Invoke(boxedValue);
 | 内部データ構造のアロケーション排除 | MEM-02 |
 | ホットループ内のスライス | MEM-03 |
 | 配列のスライスで確保を避ける | MEM-06 |
+| 3 バイト・24 バイトなどの型の配列を 1 つの値で塗る | MEM-07 |
 | ジェネリック変換の型別特殊化 | JIT-03 / TYP-04 |
 | キャッシュのヒット経路の確保排除 | TYP-08 |
 | ホットパスのインライン化促進 | JIT-04 |
@@ -4513,6 +5362,7 @@ var instance = Invoker.Invoke(boxedValue);
 | ビットマップ走査・ビット計数 | BIT-03 |
 | 単純フォワードの async 排除 | ASY-01 |
 | TTL・タイムアウト用の時刻取得 | SYS-01 |
+| メトリクスの所要時間の計測 | SYS-02 |
 | ラムダのキャプチャ排除 | DSP-04 |
 | 使用時まで確保しない設計 | STK-07 |
 | Dispose・初期化の多重実行防止 | CON-01 |
@@ -4525,21 +5375,32 @@ var instance = Invoker.Invoke(boxedValue);
 | 文字列生成のゼロアロケーション化 | TXT-07 |
 | 多数候補の文字検索 | TXT-08(候補 2〜3 個は専用オーバーロード) |
 | 並行カウンタのキャッシュライン分離 | CON-03 |
+| 大きな配列を並べて処理する | CON-04 |
+| 2 つのスレッドで仕事を交互に渡す | CON-05 |
+| 多くのスレッドが読み、まれに書く値 | CON-06 |
 | struct のサイズ・フィールド順の最適化 | MEM-05 |
 | Memory\<T\> をループで扱う | BUF-08 |
+| 使い回す印の表を毎回消す・貸し出しの二重返却を防ぐ | BUF-09 |
 | 辞書エントリの存在確認つき更新 | COL-07 |
 | 見つからない問い合わせの繰り返し | COL-08 |
+| 多くの要素から上位 N 件を取る | COL-09 |
+| 当たりの多い LRU キャッシュ | COL-10 |
 | Vector\<T\> で書けないレーン置換 | VEC-02 |
+| 大きな配列の合計・内積 | VEC-03 / VEC-01 |
 | 可変長レコードのフィールド粒度読み | STK-10 |
 | 固定長フィールドの整形・トリム | TXT-09 |
 | コンパイル時確定の文字列集合の判定 | TXT-10(64 件超・実行時確定は COL-04 / BIT-01) |
 | boxed 値の文字列化 | TXT-11(高速パスは少数の型に絞る) |
+| 金額・割合の `double` の文字列化 | TXT-12 |
+| 固定長の数字の欄を整数にする | TXT-13 |
 | 汎用ハッシュ(長い入力・安定値) | BIT-04 |
 | 長さ未知ストリームを余計なコピーなしで読む | SEQ-05 / ASY-03 |
 | 読み取り中の共有ページ・バッファのピン留め | CON-02 |
 | ソート済み可変長キーの探索 | BIT-05 |
+| 整数の組を辞書のキーにする | BIT-06(外から来る値は `HashCode.Combine` のまま) |
 | 実行時にしか分からない Type のハッシュ | TYP-07 |
 | インターセプタ連鎖をリクエストごとに実行 | DSP-06 / DSP-05 |
+| コンパイル時に決まる処理の連鎖 | DSP-07 |
 | 型ごとの文字列・SQL の事前確定 | TYP-06 |
 | パイプライン・コールバックの合成コスト削減 | DSP-05 |
 | 同期完了が多い非同期 API | ASY-05 |
@@ -4547,9 +5408,11 @@ var instance = Invoker.Invoke(boxedValue);
 | 大きなペイロードの送受信 | ASY-07 |
 | 取り消されうる Task の待ち | ASY-08 |
 | runtime-async を有効にするか | ASY-09 |
+| 流れごとの値を何度も書き替える | ASY-10 |
 | DB リーダーの列解決 | DAT-01 |
 | Emit 生成コード自体の高速化 | GEN-01(AOT 非互換) |
 | AOT でのリフレクション呼び出し | GEN-03 |
+| 型のメンバーを順に処理する生成コード | GEN-04 |
 | Source Generator に何を生成させるか | GEN-02([生成コードパターン集](docs/generated-code-patterns.md)) |
 
 ---

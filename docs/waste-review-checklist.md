@@ -46,14 +46,14 @@ Angles that map to a catalog pattern ID have their measurements, preconditions a
 
 - **How to spot it:** is there an early exit for "the rebuilt result equals the previous one"? Does one operation notify while every sibling in the same class (the `Clear` family, an empty add) stays silent?
 - **How to fix it:** compare the count and the elements first and bail out when equal. When a diff is built, give the dictionary a capacity and fuse the probe with `CollectionsMarshal.GetValueRefOrAddDefault` / `GetValueRefOrNullRef` (COL-07)
-- **Reference numbers:** 1,000 no-op `Refresh` calls over 1,000 items went **57.9 ms / 123.5 MB → 8.3 ms / 7.8 MB**. Even reordering changes allocated about half as much
+- **Reference numbers:** 1,000 no-op `Refresh` calls over 1,000 items went **57.9 ms / 123.5 MB → 8.3 ms / 7.8 MB**. Even reordering changes allocated about half as much. Rewriting a variable that already holds the value with `Interlocked.Exchange` is the same shape; reading it first goes **31.0 → 0.47 ns** on four threads (CON-01)
 - **💥 to check:** fewer notifications is a behaviour change. Confirm that no UI binding relies on being re-evaluated every time
 
 ### W-03 Building arguments with no listener
 
 - **How to spot it:** on the raising side of an event or request, is the argument object built before `Handler is not null` is tested? If the siblings in the same namespace check first, the odd one out is the waste
 - **How to fix it:** read the handler once and, when it is null, return the default without building the arguments
-- **Reference numbers:** one call with no listener went **3.9-5.0 ns / 24 B → 0.6-0.8 ns / 0 B**
+- **Reference numbers:** one call with no listener went **3.9-5.0 ns / 24 B → 0.6-0.8 ns / 0 B**. Reading the clock for a metric is the same: checking `Histogram<T>.Enabled` first goes **41.7 → 1.7 ns** (SYS-02)
 - **💥 to check:** when the result type is a value type, decide what the no-argument path returns (casting `null` back to a value type throws `NullReferenceException`, so return `default` instead)
 
 ### W-04 Returning a rebuilt copy of the same thing

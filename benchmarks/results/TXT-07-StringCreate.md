@@ -1,5 +1,37 @@
 # TXT-07: string.Create vs interpolation vs builders
 
+## Count, then create (2026-12-23, HX 370)
+
+- Verdict: **adopted with a condition** - writing into a stack buffer first and creating the string from it pays only
+  when the text fits in the buffer (128 chars here); growing from the pool is faster at both lengths
+- 4 items: `StringBuilder` 31.88 ns / 440 B, pool grow 25.91 ns / 112 B, count then create 28.15 ns / 112 B
+- 32 items: `StringBuilder` 217.7 ns / 2,104 B, pool grow 205.9 ns / 864 B, count then create 343.0 ns / 864 B (1.58x)
+
+### CountThenCreateBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 79.96 GB Available
+.NET SDK 11.0.100
+  [Host]              : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.0 (11.0.0, 11.0.26.53018), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method          | Count | Mean      | Error    | StdDev    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Gen0   | Gen1   | Allocated | Alloc Ratio |
+|---------------- |------ |----------:|---------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|-------:|-------:|----------:|------------:|
+| **Builder**         | **4**     |  **31.88 ns** | **0.485 ns** |  **0.726 ns** |  **30.48 ns** |  **33.45 ns** |  **32.79 ns** |  **1.00** |    **0.00** |   **4,448 B** | **0.0526** | **0.0001** |     **440 B** |        **1.00** |
+| PooledGrow      | 4     |  25.91 ns | 0.327 ns |  0.479 ns |  24.94 ns |  26.74 ns |  26.56 ns |  0.81 |    0.02 |   3,728 B | 0.0134 |      - |     112 B |        0.25 |
+| CountThenCreate | 4     |  28.15 ns | 0.471 ns |  0.704 ns |  27.03 ns |  29.43 ns |  29.06 ns |  0.88 |    0.03 |   4,232 B | 0.0134 |      - |     112 B |        0.25 |
+|                 |       |           |          |           |           |           |           |       |         |           |        |        |           |             |
+| **Builder**         | **32**    | **217.72 ns** | **3.571 ns** |  **5.235 ns** | **209.66 ns** | **227.64 ns** | **224.62 ns** |  **1.00** |    **0.00** |   **5,047 B** | **0.2515** | **0.0010** |    **2104 B** |        **1.00** |
+| PooledGrow      | 32    | 205.93 ns | 4.485 ns |  6.713 ns | 196.41 ns | 222.54 ns | 214.83 ns |  0.95 |    0.04 |   8,485 B | 0.1032 |      - |     864 B |        0.41 |
+| CountThenCreate | 32    | 342.99 ns | 7.750 ns | 11.600 ns | 324.29 ns | 372.87 ns | 359.44 ns |  1.58 |    0.06 |   3,039 B | 0.1030 |      - |     864 B |        0.41 |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: unchanged - string.Create is 0.53x of interpolation on net11 (0.63x on net10), 80 B

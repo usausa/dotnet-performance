@@ -8,14 +8,14 @@ using System.Runtime.InteropServices;
 /// <summary>
 /// BIT-01 / COL-04: Read-only lookup specialized for a known set of names.
 /// Computes an O(1) sampling hash from the length plus only the first / middle / last characters (BIT-01),
-/// selects a bucket with a power-of-two size and mask (BIT-02), then confirms the match with an Ordinal comparison inside the bucket.
+/// selects a bucket of a power-of-two table by multiply-shift (BIT-02), then confirms the match with an Ordinal comparison inside the bucket.
 /// Keys can be matched as <see cref="ReadOnlySpan{T}"/> without materializing a string (the same goal as COL-03).
 /// </summary>
 public sealed class SampledNameTable<TValue>
 {
     private readonly Bucket[] buckets;
 
-    private readonly int mask;
+    private readonly int shift;
 
     public SampledNameTable(IEnumerable<KeyValuePair<string, TValue>> entries)
     {
@@ -26,12 +26,12 @@ public sealed class SampledNameTable<TValue>
 
         // Deliberately sparse (at least twice the entry count) so the linear scan inside a bucket is close to a single item
         var size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(source.Length * 2, 4));
-        mask = size - 1;
+        shift = 32 - BitOperations.Log2((uint)size);
 
         var work = new List<KeyValuePair<string, TValue>>?[size];
         foreach (var pair in source)
         {
-            var index = CalculateHash(pair.Key.AsSpan()) & mask;
+            var index = GetIndex(CalculateHash(pair.Key.AsSpan()));
             (work[index] ??= []).Add(pair);
         }
 
@@ -79,7 +79,7 @@ public sealed class SampledNameTable<TValue>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryGetValue(ReadOnlySpan<char> key, [MaybeNullWhen(false)] out TValue value)
     {
-        ref var bucket = ref buckets[CalculateHash(key) & mask];
+        ref var bucket = ref buckets[GetIndex(CalculateHash(key))];
         var keys = bucket.Keys;
         for (var i = 0; i < keys.Length; i++)
         {
@@ -94,6 +94,9 @@ public sealed class SampledNameTable<TValue>
         value = default;
         return false;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int GetIndex(int hash) => (int)(((uint)hash * 0x9E3779B1u) >> shift);
 
     private readonly struct Bucket(string[] keys, TValue[] values)
     {

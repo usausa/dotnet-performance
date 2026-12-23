@@ -47,6 +47,7 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [MEM-04](#-mem-04-passing-struct-arguments-by-in--ref) | Passing struct arguments by in / ref | Avoid value copies of large structs | ✅ | [Verified](benchmarks/results/MEM-04-StructPass.md) |
 | [MEM-05](#-mem-05-struct-layout-optimization-size-and-field-order) | Struct layout optimization | Cut footprint through size and field order | ✅ | [Verified](benchmarks/results/MEM-05-StructLayout.md) |
 | [MEM-06](#-mem-06-array-range-operator-vs-slicing) | Array range operator vs slicing | Pick the notation that does not allocate for `array[..n]` | ✅ | [Verified](benchmarks/results/MEM-06-ArrayRangeCopy.md) |
+| [MEM-07](#-mem-07-filling-with-a-pattern-by-doubling-copies) | Filling with a pattern by doubling copies | Filling types whose size `Span.Fill` does not vectorize | ✅ | [Verified](benchmarks/results/MEM-07-PatternFill.md) |
 | [STK-01](#-stk-01-ref-struct-stack-only-type) | ref struct (stack-only type) | Ban heap escape at the type level | ✅ | [Implemented](src/PerformancePatterns/Txt/ValueStringBuilder.cs) |
 | [STK-02](#-stk-02-zero-copy-access-with-spant--readonlyspant) | Span\<T\> / ReadOnlySpan\<T\> | Zero-copy typed view | ✅ | [Implemented](src/PerformancePatterns/Seq/SpanTokenizer.cs) |
 | [STK-03](#-stk-03-struct-iterator-pattern) | struct iterator pattern | Remove virtual calls and heap allocation from foreach | ✅ | [Implemented](src/PerformancePatterns/Seq/BatchExtensions.cs) |
@@ -66,6 +67,7 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [BUF-06](#-buf-06-skipping-zero-init-with-gcallocateuninitializedarray) | GC.AllocateUninitializedArray | Skip zero-initialization when allocating large arrays | ✅ | [Verified](benchmarks/results/BUF-06-UninitializedArray.md) |
 | [BUF-07](#-buf-07-reusing-reference-type-instances-with-objectpool) | ObjectPool | Reuse reference-type instances | ✅ | [Verified](benchmarks/results/BUF-07-ObjectPool.md) |
 | [BUF-08](#-buf-08-working-with-memoryt-span-resolution-cost-and-array-interop) | Working with Memory\<T\> | .Span resolution cost and copy-free array interop | ✅ | [Verified](benchmarks/results/BUF-08-MemoryAccess.md) |
+| [BUF-09](#-buf-09-generation-numbers-for-clearing-and-double-return-checks) | Generation numbers for clearing and double-return checks | Turning clearing and checking into one integer comparison | ✅ | [Verified](benchmarks/results/BUF-09-Generation.md) |
 | [JIT-01](#️-jit-01-aggressiveinlining--aggressiveoptimization) | AggressiveInlining / AggressiveOptimization | Force inlining and optimization | ✅ | [Verified](benchmarks/results/JIT-01-Inlining.md) |
 | [JIT-02](#️-jit-02-branch-elimination-via-iequatablet-constraints) | Branch elimination via IEquatable\<T\> constraint | Remove virtual dispatch from comparison | ✅ | [Verified](benchmarks/results/TYP-02-BitwiseComparer.md) |
 | [JIT-03](#️-jit-03-generic-specialization-via-typeoft-branches) | typeof(T) branch specialization | Remove branches from generic conversion | ✅ | [Verified](benchmarks/results/JIT-03-TypeofBranch.md) |
@@ -78,6 +80,7 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [DSP-04](#-dsp-04-static-lambdas-everywhere-threading-tstate-through) | static lambdas throughout | Make no-capture the default and pass state via TState | ✅ | [Verified](benchmarks/results/DSP-04-StaticLambda.md) |
 | [DSP-05](#-dsp-05-precomposing-delegate-pipelines) | Pre-resolved delegate pipeline | Move runtime composition and branch resolution to initialization | ✅ | [Verified](benchmarks/results/DSP-05-PipelineCompose.md) |
 | [DSP-06](#-dsp-06-index-forwarding-pipelines-delegate-free-chains) | Index-forwarding pipeline | Drop the next delegate from an interceptor chain entirely | ✅ | [Verified](benchmarks/results/DSP-06-IndexForward.md) |
+| [DSP-07](#-dsp-07-processing-chains-composed-through-type-arguments) | Processing chains composed through type arguments | Letting the calls between stages inline | ✅ | [Verified](benchmarks/results/DSP-07-StructChain.md) |
 | [TYP-01](#️-typ-01-static-type-slots-typemap--typeslot) | Static type slots (TypeMap / TypeSlot) | Turn Type-keyed dictionaries into array access | ⚠️ | [Implemented](src/PerformancePatterns/Typ/TypeMap.cs) |
 | [TYP-02](#️-typ-02-bitwisecomparert-raw-byte-comparison) | BitwiseComparer\<T\> | Raw byte comparison of unmanaged value types | ✅ | [Implemented](src/PerformancePatterns/Typ/BitwiseComparer.cs) |
 | [TYP-03](#️-typ-03-unsafeaccessor-direct-access-to-non-public-members) | UnsafeAccessor | Direct access to non-public members | ✅ | [Verified](benchmarks/results/TYP-03-UnsafeAccessor.md) |
@@ -91,14 +94,17 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [BIT-03](#-bit-03-bit-scanning-and-counting-with-bitoperations) | BitOperations | Hardware instructions for bit scanning and counting | ✅ | [Verified](benchmarks/results/BIT-03-BitOperations.md) |
 | [BIT-04](#-bit-04-general-purpose-hashing-with-xxhash3) | XxHash3 | Faster non-cryptographic hashing | ✅ | [Verified](benchmarks/results/BIT-04-XxHash3.md) |
 | [BIT-05](#-bit-05-order-preserving-digests-for-variable-length-key-search) | Order-preserving key digest | Decide binary-search probes without reading key bytes | ✅ | [Verified](benchmarks/results/BIT-05-OrderedDigestSearch.md) |
+| [BIT-06](#-bit-06-hashing-small-integer-pairs) | Hashing small integer pairs | A lighter mix than `HashCode.Combine` | ✅ | [Verified](benchmarks/results/BIT-06-HashCombine.md) |
 | [VEC-01](#-vec-01-explicit-simd-vectort--vector256) | Explicit SIMD | Bulk processing with Vector\<T\> / Vector256 | ✅ | [Verified](benchmarks/results/VEC-01-VectorSum.md) |
 | [VEC-02](#-vec-02-fixed-width-intrinsics-byte-shuffle) | Fixed-width intrinsics | Lane permutation Vector\<T\> cannot express | ✅ | [Verified](benchmarks/results/VEC-02-VectorShuffle.md) |
+| [VEC-03](#-vec-03-sums-split-across-accumulators) | Sums split across accumulators | Hide the add latency by running adds side by side | ✅ | [Verified](benchmarks/results/VEC-03-SplitSum.md) |
 | [SEQ-01](#-seq-01-spantokenizert) | SpanTokenizer\<T\> | General-purpose span splitting (zero allocation) | ✅ | [Implemented](src/PerformancePatterns/Seq/SpanTokenizer.cs) |
 | [SEQ-02](#-seq-02-struct-io-over-stream) | Struct I/O over Stream | Direct binary read/write of structs | ✅ | [Verified](benchmarks/results/SEQ-02-StructStreamIo.md) |
 | [SEQ-03](#-seq-03-lazy-sequence-processing-batch--segment--traverse) | Batch / Segment / Traverse | Low-allocation sequence processing | ✅ | [Implemented](src/PerformancePatterns/Seq/BatchExtensions.cs) |
 | [SEQ-04](#-seq-04-ring-buffer-with-incremental-delimiter-search) | Ring buffer + incremental search | Splitting a streaming receive | ✅ | [Verified](benchmarks/results/SEQ-04-RingSplit.md) |
 | [SEQ-05](#-seq-05-reading-an-unknown-length-stream-without-a-grow-copy-chain) | Unknown-length stream to ReadOnlySequence | Remove the grow-copy chain and the LOH traffic | ✅ | [Verified](benchmarks/results/SEQ-05-StreamSequence.md) |
 | [SEQ-06](#-seq-06-which-members-a-stream-subclass-must-override) | What a Stream subclass must override | Remove the one-byte array, staging buffer and thread-pool hop | ✅ | [Verified](benchmarks/results/SEQ-06-StreamOverride.md) |
+| [SEQ-07](#-seq-07-reading-small-files) | Reading small files | Choosing the read method and the allocation | ✅ | [Verified](benchmarks/results/SEQ-07-SmallFileRead.md) |
 | [COL-01](#️-col-01-direct-internal-access-with-collectionsmarshal) | CollectionsMarshal | Direct access to List/Dictionary internals | ✅ | [Verified](benchmarks/results/COL-01-CollectionsMarshal.md) |
 | [COL-02](#️-col-02-conditional-adoption-of-frozendictionary) | Conditional use of FrozenDictionary | Faster lookup for immutable dictionaries | ✅ | [Verified](benchmarks/results/COL-02-FrozenCondition.md) |
 | [COL-03](#️-col-03-span-key-lookups-with-getalternatelookup) | GetAlternateLookup | Dictionary lookup with a Span key | ✅ | [Verified](benchmarks/results/COL-04-SampledNameTable.md) |
@@ -107,6 +113,8 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [COL-06](#️-col-06-shape-specialized-collection-conversion) | Shape-specialized collection conversion | Optimize the allocation and copy strategy for the destination | ✅ | [Verified](benchmarks/results/COL-06-CollectionConvert.md) |
 | [COL-07](#️-col-07-existence-checked-ref-lookup-with-getvaluerefornullref) | GetValueRefOrNullRef | Fuse existence check and update into one probe | ✅ | [Verified](benchmarks/results/COL-07-ValueRefLookup.md) |
 | [COL-08](#️-col-08-caching-absence-and-sharing-the-empty-result) | Caching absence and sharing the empty result | Remove the lock and the allocation on every miss | ✅ | [Verified](benchmarks/results/COL-08-NegativeCache.md) |
+| [COL-09](#️-col-09-top-n-with-a-fixed-size-heap) | Top N with a fixed-size heap | Avoid sorting and copying the whole input | ✅ | [Verified](benchmarks/results/COL-09-TopK.md) |
+| [COL-10](#️-col-10-an-lru-built-on-timestamps) | An LRU built on timestamps | Removing the linked-list relinking on every hit | ✅ | [Verified](benchmarks/results/COL-10-StampedLru.md) |
 | [TXT-01](#-txt-01-formatting-and-conversion-with-lookup-tables) | Lookup-table formatting | Table-driven fixed-format formatting | ✅ | [Implemented](src/PerformancePatterns/Txt/Utf8DateTimeFormatter.cs) |
 | [TXT-02](#-txt-02-stackalloc-first-string-building) | stackalloc-first string building | Low-allocation alternative to StringBuilder | ✅ | [Implemented](src/PerformancePatterns/Txt/ValueStringBuilder.cs) |
 | [TXT-03](#-txt-03-avoiding-exceptions-with-the-try-pattern) | Try pattern | Do not use exceptions for control flow | ✅ | [Verified](benchmarks/results/TXT-03-TryPattern.md) |
@@ -118,6 +126,8 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [TXT-09](#-txt-09-applied-idioms-for-fixed-length-formatting) | Advanced fixed-width formatting | TryFormat + Fill and vectorized trimming | ✅ | [Verified](benchmarks/results/TXT-09-FixedFieldFormat.md) |
 | [TXT-10](#-txt-10-aggregating-string-matching-into-a-switch) | Switch aggregation for string matching | Compiler-generated length / character bucketing | ✅ | [Verified](benchmarks/results/TXT-10-StringSwitchDispatch.md) |
 | [TXT-11](#-txt-11-type-fast-path-for-object--string-conversion) | Type fast path for object → string | Devirtualizing conversion that goes through an interface | ✅ | [Verified](benchmarks/results/TXT-11-ObjectToStringFastPath.md) |
+| [TXT-12](#-txt-12-formatting-whole-and-two-decimal-double-values-ahead-of-time) | Formatting whole and two-decimal `double` values ahead of time | Replacing the shortest-text computation with integer formatting | ✅ | [Verified](benchmarks/results/TXT-12-DoubleFormatter.md) |
+| [TXT-13](#-txt-13-parsing-fixed-width-digit-strings-in-one-go) | Parsing fixed-width digit strings in one go | Solving 8 digits with one read | ✅ | [Verified](benchmarks/results/TXT-13-FixedDigits.md) |
 | [ASY-01](#-asy-01-eliding-the-async-state-machine) | Eliding the async state machine | Return the Task directly for simple forwarding | ✅ | [Verified](benchmarks/results/ASY-01-AsyncElision.md) |
 | [ASY-02](#-asy-02-producerconsumer-with-systemthreadingchannels) | System.Threading.Channels | Producer/consumer queue | ✅ | [Verified](benchmarks/results/ASY-02-Channels.md) |
 | [ASY-03](#-asy-03-systemiopipelines) | System.IO.Pipelines | Pipelined I/O streaming | ✅ | [Verified](benchmarks/results/ASY-03-Pipelines.md) |
@@ -127,14 +137,20 @@ This README is the single source of the core knowledge (pattern taxonomy, index,
 | [ASY-07](#-asy-07-streaming-io) | Streaming I/O | Avoid buffering everything | ✅ | [Verified](benchmarks/results/ASY-07-StreamBuffering.md) |
 | [ASY-08](#-asy-08-awaiting-cancellation-without-an-exception) | Awaiting cancellation without an exception | SuppressThrowing and IsCanceled | ✅ | [Verified](benchmarks/results/ASY-08-AwaitCanceled.md) |
 | [ASY-09](#-asy-09-where-to-use-runtime-async) | Where to use runtime-async | Use, not yet, no change | ✅ | [Verified](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md) |
+| [ASY-10](#-asy-10-setting-the-asynclocal-holder-only-once) | Setting the `AsyncLocal` holder only once | Removing the allocation on every write | ✅ | [Verified](benchmarks/results/ASY-10-AsyncLocalWrite.md) |
 | [CON-01](#-con-01-one-shot-guards-with-interlocked) | Interlocked one-shot guard | Lock-free run-once for Dispose and initialization | ✅ | [Verified](benchmarks/results/CON-01-DisposeGuard.md) |
 | [CON-02](#-con-02-reference-counting-for-pinned-resources) | Reference counting for pinned resources | Batch retains per run; deterministic release | ✅ | [Verified](benchmarks/results/CON-02-RefCount.md) |
 | [CON-03](#-con-03-false-sharing-and-cache-line-padding) | False sharing padding | Separate concurrent counters onto cache lines | ✅ | [Verified](benchmarks/results/CON-03-FalseSharing.md) |
+| [CON-04](#-con-04-splitting-parallel-work-into-chunks) | Splitting `Parallel` work into chunks | Removing the per-element delegate call | ✅ | [Verified](benchmarks/results/CON-04-ParallelChunk.md) |
+| [CON-05](#-con-05-spinning-briefly-before-a-handoff) | Spinning briefly before a handoff | Avoiding the kernel wait-and-wake round trip | ✅ | [Verified](benchmarks/results/CON-05-HandoffSpin.md) |
+| [CON-06](#-con-06-snapshots-of-read-mostly-values) | Snapshots of read-mostly values | Removing the lock on the reading side | ✅ | [Verified](benchmarks/results/CON-06-SnapshotRead.md) |
 | [SYS-01](#️-sys-01-low-cost-time-and-elapsed-time-reads) | Low-cost timestamps | Avoid DateTime.UtcNow | ✅ | [Verified](benchmarks/results/SYS-01-Timestamp.md) |
+| [SYS-02](#️-sys-02-not-measuring-when-nobody-listens) | Not measuring when nobody listens | Skipping the clock read and the record call | ✅ | [Verified](benchmarks/results/SYS-02-MetricsGate.md) |
 | [DAT-01](#️-dat-01-optimizing-column-resolution-in-db-access) | Optimized column resolution for DB access | Ordinal caching and single-pass column resolution | ✅ | [Verified](benchmarks/results/DAT-01-OrdinalResolve.md) |
 | [GEN-01](#-gen-01-strategies-for-fast-emit-generated-code) | Speed strategies for Emit-generated code | Inlining of generated delegates and similar | ❌ | [Verified](benchmarks/results/GEN-01-EmitStrategy.md) |
 | [GEN-02](#-gen-02-designing-source-generator-output) | Designing Source Generator output | Guide to what to generate for speed | ✅ | [Guide](docs/generated-code-patterns.md) |
 | [GEN-03](#-gen-03-reflection-invocation-without-the-argument-array) | Reflection invocation without the argument array | Remove the `object?[]` of the AOT path with an invoker; parameterless creation ranks differently per configuration | ✅ | [Verified](benchmarks/results/GEN-03-ReflectionInvoke.md) |
+| [GEN-04](#-gen-04-generated-code-that-unrolls-into-a-struct-visitor) | Generated code that unrolls into a struct visitor | Generating only the member sequence | ✅ | [Verified](benchmarks/results/GEN-04-ShapeVisitor.md) |
 
 ## 💾 MEM: Memory access optimization
 
@@ -310,6 +326,8 @@ public void Draw(in MutableContext context) => context.Value.Use();
 
 **Caveats:** The effect varies with size, call frequency, and whether the JIT inlines. Inlining can make the copy disappear entirely, so measure before and after.
 
+**Do not hold a type-argument struct in a `readonly` field:** placing a strategy struct (`where TStrategy : struct, IStrategy`) in a `readonly` field makes every non-inlined call take a defensive copy of the whole struct. For a 64-byte struct, `readonly` takes **1.65-4.17 ns** against 1.63-1.83 ns for a plain field (slower in all six launches; the value depends on the launch), and calling through `Unsafe.AsRef(in field)` brings it back to 1.64 ns. NativeAOT: +0.04 ns. At 16 bytes the order changes from launch to launch and there is no difference (code 87 → 97 B). When the call inlines they overlap (R-10). A stateful struct in a `readonly` field is called on the copy, so its state never advances. IDE0044 suggests `readonly`, but using the primary-constructor parameter directly does not trigger it → [Results](benchmarks/results/MEM-04-StructPass.md)
+
 ---
 
 ### 💾 MEM-05: Struct layout optimization (size and field order)
@@ -400,6 +418,52 @@ buffer.AsSpan(0, index).CopyTo(grown);
 - Using the range operator **deliberately as the allocation** (handing the caller a copy with an independent lifetime) is a correct use. This is a choice between two notations, not a ban
 - Slicing into `AsMemory` / `ArraySegment<T>` does not allocate either. Only `ToArray()` and the range operator produce a new array
 - The choice of slicing notation itself (`Slice(offset, length)` vs `span[offset..]`) is MEM-03. That one stays inside Span and has no time difference
+
+### 💾 MEM-07: Filling with a pattern by doubling copies
+
+**Purpose:** When filling an array of a type whose size `Span<T>.Fill` does not vectorize (a 3-byte pixel, a 24-byte struct), copy the filled part forward in doubling steps and let `Memmove` do the work.
+
+**Effect (measured, net11 / x86-64-v4, `Span.Fill` → doubling copy):**
+
+| Elements | 3-byte type | 24-byte type |
+|---:|---:|---:|
+| 16 | 5.25 → 13.0 ns (2.48x, slower) | 4.99 → 13.0 ns (2.61x, slower) |
+| 64 | 20.1 → **18.3 ns (0.91)** | 19.4 → 22.6 ns (1.16x, slower) |
+| 256 | 78.1 → **25.3 ns (0.32)** | 77.2 → **45.7 ns (0.59)** |
+| 4,096 | 1,259 → **84.2 ns (0.07)** | 1,255 → **624 ns (0.50)** |
+
+- `Span.Fill` writes one element at a time. Doubling copies take a number of copies logarithmic in the length, and the larger each copy, the more the width of `Memmove` pays
+- The 3-byte type is faster from 64 elements, the 24-byte type from 256. **Keep `Span.Fill` for short ranges**
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ Put one value first and keep copying the filled part forward, doubling it (CopyTo is a vectorized Memmove)
+public static void Fill<T>(Span<T> target, T value)
+{
+    if (target.IsEmpty)
+    {
+        return;
+    }
+
+    target[0] = value;
+    var filled = 1;
+    while (filled < target.Length)
+    {
+        var length = Math.Min(filled, target.Length - filled);
+        target[..length].CopyTo(target[filled..]);
+        filled += length;
+    }
+}
+```
+
+**Use cases:** filling an image with one color (24-bit RGB), initializing arrays of structs, writing a table's default values.
+
+**Caveat:** `Span.Fill` vectorizes for types without references whose size is a power of two no larger than `Vector<byte>` (`int`, `long`, 16-byte structs and so on). Use doubling copies only for other sizes.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/PatternFillBenchmark.cs) / [Results](benchmarks/results/MEM-07-PatternFill.md)
 
 ---
 
@@ -678,7 +742,7 @@ Span<byte> buffer = stackalloc byte[size];
 
 **Use cases:** Every initial buffer allocation in BUF-03 / BUF-05 / TXT-02.
 
-**Caveats:** Aim for a constant of roughly 256-512 bytes, and avoid allocating inside recursion or loops (stack usage is per call).
+**Caveats:** Aim for a constant of roughly 256-512 bytes, and avoid allocating inside recursion or loops (stack usage is per call). A `stackalloc` used only on a rarely taken branch belongs in a separate method together with that branch (JIT-04, 0.25-0.38x).
 
 **When `new byte[N]` is enough:** an array of constant length that stays in the method is put on the stack by the JIT from net10 (0 B at 16, 64 and 256 B, the same time as stackalloc). But **passing it to a callee that is not inlined allocates 40-280 B**. Under Native AOT, passing it to a small helper that the JIT would inline was enough to allocate. Keep `stackalloc` when the buffer goes to a callee or the code ships AOT. → [Results](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark)
 
@@ -722,6 +786,7 @@ private static readonly PropertyChangedEventArgs CountChangedEventArgs = new(nam
 
 - Error list (10% failure rate): lazy allocation 46.1 ns vs eager allocation 37.3 ns (1.24x — the null check plus branchy first-add costs a little when failures do occur), and both allocate 216 B as long as a failure occurs. **On the all-success path the lazy side is 0.57x and allocates nothing at all** (the eager side always allocates 216 B) — the win is structural in allocation, sized by how rare the failure path is
 - Empty arrays: **on net10 even `new int[0]` allocates nothing in practice** (the runtime shares the empty array), and both `[]` and `new int[0]` now compile to the same 12 B shared-reference load — no difference in time, allocation, or code. Defaulting to `[]` / `Array.Empty<T>()` remains fine as a style/portability choice → [Results](benchmarks/results/STK-07-LazyAllocation.md)
+- Empty enumerators (net11 / x86-64-v4): returning `((IEnumerable<T>)[]).GetEnumerator()` from `GetEnumerator()` when empty goes **4.13 ns / 32 B → 2.27 ns / 0 B (0.55x)**. A caller that gets five types, half of them empty, goes 14.13 ns / 37 B → 13.15 ns / 21 B. **On the net11 JIT, though, a caller that always gets one type keeps its allocation removed only with a plain `new` every time** (3 items: 2.25 ns / 0 B with `new`, 6.07 ns / 32 B with the shared branch). net10 allocates 0 B with both and NativeAOT 32 B with both → [Results](benchmarks/results/STK-07-LazyAllocation.md)
 
 **Caveats:** If a lazily allocated field needs thread safety, guard it with a lock or combine it with CON-01 (a single-threaded type can leave it as is).
 
@@ -904,6 +969,7 @@ public static BusyStateScope Begin(this IBusyState state) => new(state);
 - A public struct raises CA1815 (implement equality). Decide up front whether to add the operators or to suppress it the way the surrounding code does
 - Make `default(TScope).Dispose()` harmless (`owner?.Release()`). A struct can always be default-constructed, so unlike the box the type cannot rule out "no scope"
 - **Disposing two copies of the struct releases twice.** A scope that counts nesting breaks, because a copy cannot know about the earlier disposal. Keep such a scope a reference type
+- **A pool lease loses its box the same way.** Changing the type that returns a rented item through `using` from a class to a struct goes **6.40 ns / 32 B → 2.70 ns / 0 B (0.42x, 0.57x on NativeAOT)**. A copy can return twice, so keep the generation number from the rent and check it on return (+0.06-0.23 ns, BUF-09). **Across an `await` the gain shrinks to fewer allocated bytes** (13.10 ns / 104 B → 12.15 ns / 72 B, 0.93x; overlapping on net10) → [Results](benchmarks/results/BUF-09-Generation.md)
 
 ---
 
@@ -939,6 +1005,7 @@ finally
 **Caveats:**
 
 - The rented array is at least the requested size (usually a power of two). Length-dependent work must slice to the requested size
+- When several scratch buffers are needed at once, rent the total once and slice it (0.15x of renting three times; BUF-05)
 - When handling sensitive data, clear it with `Return(buffer, clearArray: true)`
 - Failing to return is not fatal since the GC reclaims it, but pool efficiency drops. See BUF-04 for scope management
 
@@ -1047,7 +1114,7 @@ ParsePacket(owner.Span);
 
 **Measured (net10 / x86-64-v4, rent → write → aggregate → release of 4 KB):** time is dominated by fill+sum and lands at 1.63-1.65 μs, and **MemoryOwner cannot be separated from a bare Rent/Return because the ranges overlap (➖ measurement noise = the wrapper cost is below the measurement resolution)**. Allocation is 4,120 B for `new byte[]`, 0 B for bare ArrayPool, **32 B for MemoryOwner (the owner object only)**, and 0 B for TemporaryBuffer. The value is on the design side: enforced using, exact lengths, and double-Dispose safety. Within a synchronous scope use BUF-05 (TemporaryBuffer); across an async boundary use this type.
 
-**Notes:** Conforming to the `IMemoryOwner<T>` interface allows interop with the `MemoryPool<T>` family of APIs. Since it cannot be a ref struct when crossing async methods, implement it as a class or struct.
+**Notes:** Conforming to the `IMemoryOwner<T>` interface allows interop with the `MemoryPool<T>` family of APIs. Since it cannot be a ref struct when crossing async methods, implement it as a class or struct. When your own pool hands out leases through `using`, return a struct (0.42x, 0 B; STK-11) and guard against double returns with a generation number (BUF-09).
 
 ---
 
@@ -1107,7 +1174,8 @@ Process(buffer.Span);
 
 **Caveats:**
 
-- A variant reuses a `[ThreadStatic]` static buffer (fully allocation-free), but watch for reentrancy, retention across async boundaries, and per-thread memory sitting around. Accessing a ThreadStatic field itself has a cost, so hoist it into a local before the loop
+- A variant reuses a `[ThreadStatic]` static buffer (fully allocation-free), but watch for reentrancy, retention across async boundaries, and per-thread memory sitting around. Accessing a ThreadStatic field itself has a cost, so hoist it into a local before the loop. Carving from one buffer per thread and resetting the position at the end of the scope (a `ref struct` scope remembers where it started) also nests, and taking three 4 KB pieces goes from three `ArrayPool` rents at **55.4 ns to 6.13 ns (0.11x)**
+- When renting from the pool, **rent once and slice it up**: three 4 KB pieces go 55.4 → 8.30 ns (0.15x) → [Results](benchmarks/results/BUF-05-TemporaryBuffer.md)
 - Aim for a stackalloc threshold of roughly 256-512 elements (same as BUF-03)
 
 ---
@@ -1189,7 +1257,7 @@ public static void Return(StringBuilder builder)
 
 **Caveats:**
 
-- **Missing returns, double returns, and use-after-return** become hard-to-trace bugs. Wrap it in a `using` scope (the same idea as BUF-04)
+- **Missing returns, double returns, and use-after-return** become hard-to-trace bugs. Wrap it in a `using` scope (the same idea as BUF-04). If the scope is a struct, guard against double returns with a generation number (BUF-09)
 - Without a cap on the retained size, an instance that once grew large stays resident
 - A pool holding reference types extends object lifetimes unless internal references are cleared on return
 
@@ -1296,6 +1364,73 @@ internal sealed unsafe class NativeMemoryManager<T> : MemoryManager<T>
 - `TryGetArray` returns false for `MemoryManager`-backed and `string`-backed memory. **Always keep the copy fallback reachable**
 - `MemoryManager<T>` implements `IDisposable` explicitly, so `manager.Dispose()` resolves to the protected `Dispose(bool)` and fails to compile. Write `((IDisposable)manager).Dispose()`
 - Native allocations are outside the GC, so R-13's argument about POH allocation cost does not apply — but freeing becomes your responsibility
+
+### 🧺 BUF-09: Generation numbers for clearing and double-return checks
+
+**Purpose:** Turn "clear everything" for a reused table of marks, and "was it already returned" for a struct lease, into a comparison of one integer (a generation number).
+
+**Effect (measured, net11 / x86-64-v4):**
+
+Setting and counting 16 marks in a table of marks (visited marks for a search, for example):
+
+| Table size | Clear all (`Array.Clear`) | Clear touched only | **Generation number** | `HashSet<int>` |
+|---:|---:|---:|---:|---:|
+| 256 | 8.00 ns | 9.46 (1.18x) | **6.22 (0.78)** | 33.7 (4.22x) |
+| 16,384 | 61.7 | 9.82 (0.16) | **5.67 (0.09)** | 33.1 (0.54) |
+
+Returning a lease through `using` (STK-11):
+
+| Form | net11 | NativeAOT |
+|---|---:|---:|
+| Class | 6.40 ns / 32 B | 9.26 ns / 32 B |
+| Plain struct (can return twice from a copy) | 2.70 ns / 0 B | 5.31 ns |
+| **Struct that checks a generation number** | **2.92 ns / 0 B** | **5.54 ns** |
+| The same with `Interlocked.CompareExchange` | 6.31 ns | 8.92 ns |
+
+- For the table of marks, the generation number is the fastest at either size. In the small table, clearing only the touched slots is slower than clearing all
+- The check adds 0.06-0.23 ns to the plain struct (+0.06 on net10). With `Interlocked` it adds 3.4 ns, so use that **only when another thread may return the item**
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ A mark counts when it equals the current number; advance the number instead of clearing
+if (generation == int.MaxValue)
+{
+    Array.Clear(marks);
+    generation = 0;
+}
+
+var current = ++generation;
+foreach (var index in touched)
+{
+    if (marks[index] != current)
+    {
+        marks[index] = current;
+    }
+}
+
+// ✅ A lease keeps the number from the rent; on return, advance it and return only if it still matches
+internal readonly struct Lease(Pool pool, Item item) : IDisposable
+{
+    private readonly int generation = item.Generation;
+
+    public void Dispose()
+    {
+        if (item.TryAdvance(generation))
+        {
+            pool.Return(item);
+        }
+    }
+}
+```
+
+**Use cases:** visited marks in graph searches, scratch tables for removing duplicates, preventing double returns of pool leases.
+
+**Caveats:** Clear everything once the number wraps (the `int.MaxValue` branch above). Do not share a table of marks between threads.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/VisitedMarkBenchmark.cs) / [Benchmark (leases)](benchmarks/PerformancePatterns.Benchmarks/Lab/PooledLeaseBenchmark.cs) / [Results](benchmarks/results/BUF-09-Generation.md)
 
 ---
 
@@ -1429,6 +1564,7 @@ public static T Convert<T>(int value)
 - A method containing `throw` is still inlined by the JIT (a `hasValue ? value : throw new X()` getter, net10 and net11). What a helper buys is **not duplicating the exception construction into each caller** (the caller's loop goes 104 B → 63-69 B) and **inlining under Native AOT** (AOT does not inline the getter with the `throw` written in place, but does inline the helper forms). Under the JIT all three take the same time (229-231 ns). Under AOT `if (!hasValue) { Throw(); } return value;` reads 1.09x and `? : Throw()` 1.86x from its branch layout, so call the helper behind an `if`
 - **That rationale does not apply to methods marked `[MethodImpl(AggressiveInlining)]`.** Inlining is forced there, so whether it is allowed never comes up; the benefit comes from something else — **the exception construction stops being duplicated into every call site**. Even for an `[AggressiveInlining]` argument-validation wrapper, separating the throw takes the call site from **125 B to 81 B (−35%)** and the time from 1.219 to 1.160 ns (0.95x, non-overlapping confidence intervals). **A rationale that does not apply is not a reason to skip the pattern**
 - The same design used by the BCL's ThrowHelper and `ArgumentNullException.ThrowIfNull`
+- **A rarely taken `stackalloc` qualifies too.** A method containing `stackalloc` pays the stack allocation and check prologue even on calls that never reach it. In a formatter that writes one digit directly and uses `stackalloc` only otherwise, moving the `stackalloc` side into its own method goes **2.11 ns → 0.52-0.82 ns (0.25-0.38x, depending on the launch)** and the code shrinks from 1,691 to 163 B. NativeAOT: 2.21 → 0.55 ns (0.25x) → [Results](benchmarks/results/JIT-04-ColdPathSplit.md)
 
 **AOT:** ✅ No issues
 
@@ -1811,6 +1947,60 @@ public sealed class LoggingInterceptor : IInterceptor
 - **Do not hold the index in a field on a shared context.** That is the "cached continuation" variant measured above: it is the slowest of the three and it forces a per-invocation context object (and therefore a pool) behind it
 - With one or two hops the difference disappears into the surrounding work. This is for chains on a hot path
 
+### 🚦 DSP-07: Processing chains composed through type arguments
+
+**Purpose:** Build a processing chain whose shape is known at compile time from structs that hold each stage as a type argument, so the calls between stages inline.
+
+**Effect (measured, net11 / x86-64-v4):**
+
+| Form | 4-stage chain | Filter, map and sum (1,024 items) | Same (NativeAOT) |
+|---|---:|---:|---:|
+| Hand-written (loop) | 0.34 ns | 229 ns | 215 ns |
+| Delegate chain | 5.89 (17.5) | 435 (1.90) | 1,500 (6.97) |
+| Interface array | 4.52 (13.4) | — | — |
+| LINQ | — | 591 / 48 B (2.58) | 8,568 / 88 B (39.8) |
+| **Struct chain** | **0.57 (1.70)** | **267 (1.16)** | **238 (1.10)** |
+
+- The struct chain unrolls into one loop: 0.10x of the delegates and 0.13x of the interface array. The gap to the hand-written code is reading each stage's setting from a field instead of a constant
+- **NativeAOT has no PGO, so delegates and LINQ get heavier and the gap widens** (chain: 0.58 ns against 3.05 ns for delegates). The struct chain is the same as under the JIT
+- The order holds at 16 items too (loop 4.34 ns, struct 5.30, delegates 7.41, LINQ 15.19)
+
+**AOT:** ✅ No issues (the gain is larger than under the JIT, as above; see "Assumptions that change under AOT")
+
+**Example:**
+
+```csharp
+internal interface IStage
+{
+    int Apply(int value);
+}
+
+internal readonly struct AddStage(int amount) : IStage
+{
+    public int Apply(int value) => value + amount;
+}
+
+// ✅ Hold the next stage as a type argument; no readonly
+internal struct StageChain<TStage, TNext>(TStage stage, TNext next) : IStage
+    where TStage : struct, IStage
+    where TNext : struct, IStage
+{
+    public int Apply(int value) => next.Apply(stage.Apply(value));
+}
+
+// ❌ Calling a delegate (or an interface array) per stage
+Func<int, int> chain = x => scale(add(x));
+```
+
+**Use cases:** chains of transforms, validators or filters fixed at build time, pipelines assembled by generated code, loops that stack per-element steps.
+
+**Caveats:**
+
+- Code grows with each combination of types. When the shape is decided at run time, use DSP-05 or DSP-06
+- **Do not mark the chain struct `readonly`.** With `readonly`, every call copies the struct whenever a stage is not inlined (MEM-04)
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/StructChainBenchmark.cs) / [Results](benchmarks/results/DSP-07-StructChain.md)
+
 ---
 
 ## 🏷️ TYP: Type system techniques
@@ -1918,7 +2108,7 @@ public sealed class BitwiseComparer<T> : IEqualityComparer<T>
 
 **Using a struct that does not implement IEquatable as a dictionary key with the default comparer boxes on every lookup.** BitwiseComparer brings that to 0.54x with zero allocation, without writing an Equals. A hand-written `IEquatable` implementation (0.23) is still fastest, though, so **if you own the type, implementing IEquatable is the first choice**. This comparer is for external types, for bypassing a custom Equals, and for generated code that swaps the comparer through a type parameter.
 
-**Caveats:** Structs containing padding can compare unequal despite being logically equal, because the padding bytes are uninitialized. Restrict use to types with a padding-free layout (or `Pack = 1`).
+**Caveats:** Structs containing padding can compare unequal despite being logically equal, because the padding bytes are uninitialized. Restrict use to types with a padding-free layout (or `Pack = 1`). For a key that is just a small integer pair, no comparer is needed: the `record struct` default is enough (0.52-0.55x of `HashCode.Combine` in a dictionary lookup; BIT-06).
 
 ---
 
@@ -1989,7 +2179,7 @@ public static T? Convert<T>(string value)
 
 **Measured:** In the equivalent run (TYP-06), reading a generic static field costs **~0 ns / 6 B of code** (below measurement resolution; the `Dictionary<Type, T>` cache costs 2.7 ns) → [TYP-06-StaticArtifact.md](benchmarks/results/TYP-06-StaticArtifact.md)
 
-**Caveats:** Static constructor initialization runs only once per type, on first use. If you put fallible initialization in it, the `TypeInitializationException` stays cached from then on, so design it to store a fallback value meaning "unsupported" on failure. Build static member initializers from `typeof(T)` directly rather than from another static member (`IsEnum { get; } = Value.IsEnum;` gets ReSharper's `StaticMemberInGenericType`; `= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` does not).
+**Caveats:** Static constructor initialization runs only once per type, on first use. If you put fallible initialization in it, the `TypeInitializationException` stays cached from then on, so design it to store a fallback value meaning "unsupported" on failure. Build static member initializers from `typeof(T)` directly rather than from another static member (`IsEnum { get; } = Value.IsEnum;` gets ReSharper's `StaticMemberInGenericType`; `= (Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T)).IsEnum;` does not). Put only what is needed first in the type initializer and move tables that are not needed until later to a nested type (0.47x for a startup that only registers 36 types, 0.40x on NativeAOT; [generated code patterns](docs/generated-code-patterns.md) section 2). On NativeAOT, a table that can be baked in at publish time picks up an initialization check on every read when it shares a type with a value initialized at run time (such as a `string[]`): 1.04 → 1.23 ns ([AOTS-11](docs/aot-compatibility.md)).
 
 **The key when a type argument is not available:** with only a runtime value you fall back to a dictionary. For an artifact per enum value (a description string, say), **do not make the key a `(Type, object)` tuple — use the boxed enum value itself** (`Enum.Equals` compares the type as well, so the same numeric value in a different enum does not collide). Reference numbers (Zen 3 machine): one hit went **20.9-27.5 ns → 14.3-15.0 ns**, against **181-1,104 ns / 120-280 B** with no table at all. Keep that one table in a layer below rather than once per consuming library (the same point as the last note of TYP-08).
 
@@ -2240,7 +2430,8 @@ return (length << 16)
 **Caveats:**
 
 - Collisions obviously happen (e.g. `AxxxBxxxC` and `AyyyByyyC` hash the same). Always pair a hash match with a full equality comparison, and check the collision rate against the real key set
-- **It clusters when paired with a power-of-two mask (BIT-02).** The length is shifted up by 16 bits, the first character by 8 and the middle one by 4, so neither the length nor the first character reaches the low 6 bits that select one of 64 buckets; the last character decides almost alone. The 32 names `Column0`-`Column31` use only 10 of 64 buckets and compare 2.1 times per hit on average. Mixing with a multiplication and taking the high bits (BIT-02) gives 20 buckets and 1.4 compares
+- **It clusters when paired with a power-of-two mask (BIT-02).** The length is shifted up by 16 bits, the first character by 8 and the middle one by 4, so neither the length nor the first character reaches the low 6 bits that select one of 64 buckets; the last character decides almost alone. The 32 names `Column0`-`Column31` use only 10 of 64 buckets and compare 2.1 times per hit on average. Mixing with a multiplication and taking the high bits (BIT-02) gives 20 buckets and 1.4 compares. **`SampledNameTable` now indexes by this multiply-shift** (hits are no slower than the mask for any of the four name sets; misses are 0.58-0.96x)
+- **For numbered names, `Dictionary` is faster from 64 names.** Three characters cannot tell `Column0`-`Column63` apart, and even with multiply-shift hits take 1.26x (64 names) and 1.51x (128 names) of `Dictionary` (0.72x at 32, 0.62x for 32 business column names) → [Results](benchmarks/results/COL-04-SampledNameTable.md)
 - With no seed or randomization it is defenseless against hash flooding (deliberately injecting colliding keys). Do not use it for general-purpose hash tables that accept external input as keys — reserve it for closed, known sets
 - The implementation’s `CalculateHash` reads its three characters through a manual ref (`GetReference` + `Unsafe.Add`). **The indexed form cannot eliminate one bounds check on `value[length >> 1]`** (the Tier1 code keeps an RNGCHKFAIL path: 128 B vs 115 B, 56 vs 49 instructions) while the time difference is below measurement resolution — kept as the R-02 exception (sampling access whose range is guaranteed by construction)
 
@@ -2306,7 +2497,7 @@ var index = hash & mask;
 - Scanning set bits: full 64-bit loop 1,056ns → TZCNT approach **141ns (0.13, 7.5x)**
 - Counting bits: manual loop 854ns → `PopCount` **12.8ns (0.01, 67x)**
 
-**AOT:** ✅ No issues (hardware instructions on supporting CPUs, software fallback elsewhere)
+**AOT:** ✅ No issues (hardware instructions on supporting CPUs, software fallback elsewhere). A default publish (x86-64-v2) does not use `lzcnt` for `LeadingZeroCount`, though; with `IlcInstructionSet` at x86-64-v3, 4,096 values go **1,647 → 826 ns (0.50x)**. `PopCount` uses `popcnt` on v2 too, so it does not change → [Results](benchmarks/results/VEC-01-VectorSum.md)
 
 **Example:**
 
@@ -2420,6 +2611,46 @@ else
 
 ---
 
+### 🔢 BIT-06: Hashing small integer pairs
+
+**Goal:** When a small pair of integers built inside the program (coordinates, ID pairs) is a dictionary key, use a lighter mix than `HashCode.Combine`. The default `GetHashCode` of a `readonly record struct` is enough as is.
+
+- `HashCode.Combine` runs a per-process random seed and the xxHash32 mix (rotates and multiplies). A dictionary keyed by outside input needs that against crafted collisions; keys built inside the program do not
+- The `record struct` default multiplies and adds the `EqualityComparer<T>.Default.GetHashCode` of each field, and runs as fast as a hand-written `(x * 397) ^ y`
+- The whole dictionary lookup still comes out at 0.52-0.55x, a smaller gap than the hash alone but a real one
+
+```csharp
+// ❌ Keys built inside the program still go through the seeded mix every time
+public override int GetHashCode() => HashCode.Combine(x, y);
+
+// ✅ For a small integer pair the record struct default is enough
+internal readonly record struct GridKey(int X, int Y);
+
+// ✅ When written by hand, multiply and xor
+public override int GetHashCode() => unchecked((x * 397) ^ y);
+```
+
+**Measured (net11 / x86-64-v4):**
+
+| Mix | Hash only | Dictionary 8×8 | Dictionary 64×64 |
+|---|---:|---:|---:|
+| `HashCode.Combine` (baseline) | 1.21 ns | 3.60 ns | 4.39 ns |
+| **Multiply and xor `(x * 397) ^ y`** | **0.27 ns (0.22x)** | **1.86 ns (0.52x)** | **2.43 ns (0.55x)** |
+| Multiply and shift (pack into 64 bits, multiply by the golden ratio) | 0.39 ns (0.32x) | 2.16 ns (0.60x) | 2.66 ns (0.61x) |
+| **`record struct` default** | **0.40 ns (0.33x)** | **1.86 ns (0.52x)** | **2.42 ns (0.55x)** |
+
+→ [Results](benchmarks/results/BIT-06-HashCombine.md)
+
+**AOT:** ✅ No issues
+
+**Caveats:**
+
+- **Keep `HashCode.Combine` for dictionaries keyed by outside input** (the seed changes per run, so colliding input cannot be crafted)
+- Do not use `x ^ y`. When `x` and `y` share a range the values collapse: a 64×64 grid yields only 64 distinct hashes
+- Multiply-and-shift is slower than multiply-and-xor in a dictionary. It is the form for a power-of-two table that indexes with the high bits (BIT-02)
+
+---
+
 ## 🧮 VEC: SIMD and vectorization
 
 ### 🧮 VEC-01: Explicit SIMD (Vector\<T\> / Vector256)
@@ -2428,18 +2659,21 @@ else
 
 **Changed on net11 (net11 / net10, x86-64-v4):** a chunk loop that advances with a Slice (`data = data[16..]`) loses its bounds check and throw helper (vector form 119 → 98 B). The index-arithmetic form gains a check back on net11 (157 → 170 B, same time), so **keep the Slice form**. Separately, a domain type of two `double` values reinterpreted as `Vector128<double>` with `Unsafe.BitCast` spills to the stack on net10 and runs 7.6x slower than fieldwise arithmetic (4,447 ns); net11 keeps it in a register at **562 ns (0.96x)**. **Doing SIMD arithmetic on domain types through BitCast is fine from net11 on.** → [Results](benchmarks/results/NET11-Revalidation.md#a3-sliceadvanceloopbenchmark)
 
-**Effect (measured, net10 / x86-64-v4 (AVX-512), sum of int[4096]):**
+**Effect (measured, net11 / x86-64-v4 (AVX-512), sum of int[4096]):**
 
-| Implementation | Ratio |
-|---|---|
-| Scalar loop | 1.00 (826ns) |
-| `Enumerable.Sum` (BCL, already vectorized; checks for overflow) | 0.31 |
-| `Vector256` directly | 0.22 |
-| **`Vector<T>` (width-agnostic)** | **0.14 (7.0x)** |
+| Implementation | Time | Ratio |
+|---|---:|---|
+| **`Vector<T>` (width-agnostic, 256 bits)** (baseline) | **165.2 ns** | **1.00** |
+| Explicit `Vector128` | 356.2 ns | 2.16 |
+| Explicit `Vector256` | 168.1 ns | 1.02 |
+| **Explicit `Vector512`** | **80.7 ns** | **0.49** |
+| `Vector256` with four accumulators (VEC-03) | 76.6 ns | 0.46 |
+| `Vector256` plus an overflow check | 265.5 ns | 1.61 |
+| `Enumerable.Sum` (BCL, already vectorized; checks for overflow) | 249.2 ns | 1.51 |
 
-Explicit SIMD beats the scalar loop by a wide margin on any SIMD-capable CPU — that policy does not depend on hardware. **`Vector<T>` is at most 256 bits wide by default**, so it stays at 8 int lanes on AVX-512 CPUs too (512 bits only with `DOTNET_MaxVectorTBitWidth=512`). `Vector<T>` and `Vector256` in the table above therefore run the same 8 lanes, and the gap comes from how the loops are written (the `Vector256` side re-reads the length of a field array on every pass). **Default to width-agnostic `Vector<T>`** and hardcode a width only when the algorithm needs specific lane semantics.
+Explicit SIMD beats the scalar loop by a wide margin on any SIMD-capable CPU — that policy does not depend on hardware (on net10, `Vector<T>` ran at 0.14x of an 826 ns scalar loop). **`Vector<T>` is at most 256 bits wide by default**, so it stays at 8 int lanes on AVX-512 CPUs too (512 bits only with `DOTNET_MaxVectorTBitWidth=512`). `Vector<T>` and `Vector256` in the table above therefore run the same 8 lanes and take the same time. **To use the AVX-512 width, write `Vector512` explicitly** (branch on `Vector512.IsHardwareAccelerated`; 0.49x). Splitting the sum across four accumulators (VEC-03) reaches the same point while staying at 256 bits. **Default to width-agnostic `Vector<T>`** and hardcode a width only when the algorithm needs specific lane semantics or when you want 512 bits on an AVX-512 machine. → [Results](benchmarks/results/VEC-03-SplitSum.md)
 
-**AOT:** ✅ Works, but the width is fixed at publish time by `IlcInstructionSet`, not by the CPU it runs on. By default on x64 `Vector<T>` is 128 bits (4 int lanes) and `Vector256.IsHardwareAccelerated` and `Avx2.IsSupported` are `false`. When every target machine has AVX2, set `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` (the app stops at startup on a CPU without it). Always provide an `IsHardwareAccelerated` guard plus a scalar fallback
+**AOT:** ✅ Works, but the width is fixed at publish time by `IlcInstructionSet`, not by the CPU it runs on. By default on x64 `Vector<T>` is 128 bits (4 int lanes) and `Vector256.IsHardwareAccelerated` and `Avx2.IsSupported` are `false`. When every target machine has AVX2, set `<IlcInstructionSet>x86-64-v3</IlcInstructionSet>` (the app stops at startup on a CPU without it). At 4,096 elements, v3 against the default (x86-64-v2) runs the `Vector<T>` sum at **0.46x**, `IndexOf` at **0.47x**, `SequenceEqual` at **0.48x** and UTF-8 encoding at **0.50x**. When every target has AVX-512, v4 goes further: `IndexOf` **0.36x**, UTF-8 **0.48x**. Always provide an `IsHardwareAccelerated` guard plus a scalar fallback → [Results](benchmarks/results/VEC-01-VectorSum.md)
 
 **Example:**
 
@@ -2464,7 +2698,7 @@ for (; i < span.Length; i++)
 
 **Use cases:** Checksums and aggregation, custom encode/decode, bulk numeric conversion.
 
-**Caveats:** Always have tests for the remainder path and the unsupported-CPU fallback (cross-check every path against the scalar implementation in Verify). **`Enumerable.Sum` throws `OverflowException` on overflow while a hand-written sum wraps silently**, so check the value range before replacing it.
+**Caveats:** Always have tests for the remainder path and the unsupported-CPU fallback (cross-check every path against the scalar implementation in Verify). **`Enumerable.Sum` throws `OverflowException` on overflow while a hand-written sum wraps silently**, so check the value range before replacing it. **If you need the overflow check, keep `Enumerable.Sum`** (adding the check to a hand-written `Vector256` loop takes 265.5 ns, slower than the 249.2 ns of `Enumerable.Sum`).
 
 ---
 
@@ -2543,6 +2777,57 @@ The two forms produce **byte-identical disassembly** (59 instructions / 190 B ea
 
 ---
 
+### 🧮 VEC-03: Sums split across accumulators
+
+**Goal:** A sum built in one accumulator waits for the previous add every time. Split it across four accumulators so independent adds run side by side and hide the add latency.
+
+- Works for scalar and vector code alike. A `double` sum in a single accumulator is bound by the add latency
+- `Enumerable.Sum` over `double` does not vectorize (same time as the single scalar accumulator). Over `int` it is slower by the cost of its overflow check (VEC-01)
+- On an AVX-512 machine four `Vector256` accumulators reach the same point as one `Vector512` (76.6 vs 80.7 ns for 4,096 `int`s)
+
+```csharp
+// ❌ One accumulator: every add waits for the result of the previous one
+var sum = Vector256<double>.Zero;
+for (; i + width <= length; i += width)
+{
+    sum += Vector256.LoadUnsafe(ref start, i);
+}
+
+// ✅ Four accumulators: the adds do not wait for each other
+for (; i + (width * 4) <= length; i += width * 4)
+{
+    sum0 += Vector256.LoadUnsafe(ref start, i);
+    sum1 += Vector256.LoadUnsafe(ref start, i + width);
+    sum2 += Vector256.LoadUnsafe(ref start, i + (width * 2));
+    sum3 += Vector256.LoadUnsafe(ref start, i + (width * 3));
+}
+
+var total = Vector256.Sum(sum0 + sum1 + sum2 + sum3);
+```
+
+**Measured (net11 / x86-64-v4):**
+
+| Sum | 64 elements | 4,096 elements |
+|---|---:|---:|
+| `int`, one `Vector256` (baseline) | 1.91 ns | 168.1 ns |
+| **`int`, four `Vector256`** | **1.57 ns (0.82x)** | **76.6 ns (0.46x)** |
+| `double`, one scalar (baseline) | 16.7 ns | 2,365 ns |
+| `double`, four scalars | 7.27 ns (0.44x) | 605 ns (0.26x) |
+| `double`, one `Vector256` | 3.40 ns (0.20x) | 566 ns (0.24x) |
+| **`double`, four `Vector256`** | **2.50 ns (0.15x)** | **154 ns (0.07x)** |
+| `double`, `Enumerable.Sum` | 17.0 ns (1.02x) | 2,365 ns (1.00x) |
+
+It is faster at 64 elements too. For `double` with `Vector256`, going from one to four accumulators is 0.73x (64 elements) and 0.27x (4,096 elements). → [Results](benchmarks/results/VEC-03-SplitSum.md)
+
+**AOT:** ✅ Works. The `Vector256` form carries the same `IlcInstructionSet` condition as VEC-01
+
+**Caveats:**
+
+- **A floating-point sum changes when the order of the adds changes** (the rounding happens in a different order). Do not use it where the result must match the previous bits exactly. Integer sums come out the same in any order, wraparound included
+- Below four vectors' worth of elements (32 for `Vector256<int>`) the split loop never runs. Keep the remainder loop with a single accumulator
+
+---
+
 ## 📜 SEQ: Sequential I/O and sequence processing
 
 ### 📜 SEQ-01: SpanTokenizer\<T\>
@@ -2573,6 +2858,8 @@ foreach (var token in new SpanTokenizer<char>(line.AsSpan(), ','))
 **Implementation in this repo:** [SpanTokenizer.cs](src/PerformancePatterns/Seq/SpanTokenizer.cs) / [Tests](tests/PerformancePatterns.Tests/Seq/SpanTokenizerTest.cs) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Seq/SpanTokenizerBenchmark.cs) / [Results](benchmarks/results/SEQ-01-SpanTokenizer.md)
 
 **Measured (net10 / x86-64-v4):** Versus `string.Split`, 0.47x with 4 tokens — but **1.15x (slower) with 64 tokens**, where string.Split's vectorized scan wins; allocation goes from 216B-3,096B → **0B** in every case. Against `MemoryExtensions.Split` on .NET 9+ it is 4-13% faster with a smaller code size (707B vs 910B). Choose it for allocation elimination and short token counts, not as a blanket speed win.
+
+**Line and column only on error (net11 / x86-64-v4, cutting tokens from 100 lines):** against 1,328 ns for counting lines and columns while reading, keeping only the offset takes **1,277 ns (0.96x)** and the code shrinks from 254 to 219 B. Line and column can be computed when reporting the error, with `Count('\n')` and `LastIndexOf('\n')` up to the offset (26.6 ns once at the last offset). Skipping about 8 leading spaces with `IndexOfAnyExcept` slows it to **3,120 ns (2.35x)**, so skip short runs of whitespace one character at a time → [Results](benchmarks/results/SEQ-01-SpanTokenizer.md)
 
 ---
 
@@ -2798,6 +3085,59 @@ public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationTo
 - **Handing the internal buffer straight to the destination's `WriteAsync` in `CopyToAsync` is unsafe.** If the destination reads the array after it went back to the pool, it writes out another renter's data. Only pass it to types that finish writing synchronously (`MemoryStream` and friends)
 - On a grow, rent the larger of "what is needed" and "twice the current size". Handed an `ArrayPool` with a low ceiling, a stream that only asks for what it needs re-copies everything on every write past the ceiling (quadratic in the bytes written)
 
+### 📜 SEQ-07: Reading small files
+
+**Purpose:** When reading a whole settings file, template or small data file, avoid the array allocation and the async round trip of `File.ReadAllBytesAsync`.
+
+**Effect (measured, net11 / x86-64-v4, a file in the temp folder, one open-read-close of the whole file):**
+
+| Size | `ReadAllBytesAsync` (baseline) | `ReadAllBytes` | Pool + async `FileStream` | **Pool + `RandomAccess.Read`** |
+|---:|---:|---:|---:|---:|
+| 1 KB | 28.5 µs / 1,832 B | 13.8 µs (0.49) / 1,128 B | 28.4 µs (0.99) / 656 B | **14.1 µs (0.49) / 80 B** |
+| 16 KB | 30.6 µs / 17,193 B | 14.9 µs (0.49) / 16,488 B | 29.1 µs (0.95) / 656 B | **14.0 µs (0.46) / 80 B** |
+| 256 KB | 59.8 µs / 263,079 B | 83.2 µs (1.39x) / 262,375 B | 34.6 µs (0.58) / 656 B | **19.4 µs (0.32) / 80 B** |
+
+- `RandomAccess.Read` is the fastest at every size and allocates only 80 B
+- `ReadAllBytes` keeps up to 16 KB but is slower than the async version at 256 KB (allocating the large array). **The ranking changes with size**
+- For small files most of the async read's time is the async round trip; pooling only reduces the allocation
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ Ask for the length, rent from the pool and read at explicit offsets with RandomAccess.Read
+using var handle = File.OpenHandle(path);
+var length = (int)RandomAccess.GetLength(handle);
+var buffer = ArrayPool<byte>.Shared.Rent(length);
+try
+{
+    var total = 0;
+    while (total < length)
+    {
+        var read = RandomAccess.Read(handle, buffer.AsSpan(total, length - total), total);
+        if (read == 0)
+        {
+            break;
+        }
+
+        total += read;
+    }
+
+    Parse(buffer.AsSpan(0, total));
+}
+finally
+{
+    ArrayPool<byte>.Shared.Return(buffer);
+}
+```
+
+**Use cases:** loading settings and templates at startup, small static files read per request, reading a cache back.
+
+**Caveat:** `RandomAccess.Read` and `ReadAllBytes` block the thread until the read finishes. Use them for files on a local disk only; keep network files and slow devices async.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/SmallFileReadBenchmark.cs) / [Results](benchmarks/results/SEQ-07-SmallFileRead.md)
+
 ---
 
 ## 🗃️ COL: Collection optimization
@@ -2855,7 +3195,7 @@ for (var i = 0; i < span.Length; i++)
 
 **Effect and adoption conditions (measured):**
 
-- Lookups are **faster with Frozen when the keys are ints from 0 in sequence or an enum** (0.32-0.36x at 4-256 entries, 0.49-0.58x under Native AOT, regardless of count). They are no faster for sparse int values (1.04 / 1.10 / 1.12x at 16 / 256 / 1024 entries, 1.28-1.32x at 8) or string keys (the table below). Composite keys: `(Type, Type?)` is faster at 4-64 entries (0.36-0.90x); `(int, int)` only at 4 entries (0.35-0.74x; 0.89-1.02x from 16). **Construction is 5-11x slower** (1.9-7.6x for int, enum and composite keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
+- Lookups are **faster with Frozen when the keys are ints from 0 in sequence or an enum** (0.32-0.36x at 4-256 entries, 0.49-0.58x under Native AOT, regardless of count). They are no faster for sparse int values (1.04 / 1.10 / 1.12x at 16 / 256 / 1024 entries, 1.28-1.32x at 8) or string keys (the table below). Re-measured on net11, sparse ints hit slightly faster at 0.92 / 0.95 / 0.94x and **miss slower at 1.02 / 1.16 / 1.15x** (16 / 256 / 4,096 entries; COL-04). Composite keys: `(Type, Type?)` is faster at 4-64 entries (0.36-0.90x); `(int, int)` only at 4 entries (0.35-0.74x; 0.89-1.02x from 16). **Construction is 5-11x slower** (1.9-7.6x for int, enum and composite keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
 - For some key sets the lookup advantage reverses as well (measured: 1.15-1.31x slower than Dictionary for 64 enum names). Measure with real data before adopting
 
 **Re-verified on net11 (net11 / net10, x86-64-v4):** building is not cheaper on net11. The build ratio against `Dictionary` is 9.4 / 7.6 / 5.4x on net10 and 10.7 / 8.3 / 5.5x on net11 (16 / 256 / 1024 entries), with identical allocation. The net11 pre-sizing (#128300) applies only when a count-known sequence of `KeyValuePair` is passed without selectors (803 → 495 KB, 0.88x at 4,096 entries); the selector form already allocated that little on net10, and a sequence of unknown count is not helped. The adoption condition stays. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
@@ -2917,8 +3257,9 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 **Findings (measured):**
 
 - Up to about 8 entries: a chain of `string.Equals` ifs is among the fastest (0.17x versus `Enum.TryParse` for enum name resolution). At small sizes even a linear array scan beats a dictionary
-- From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
+- From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. Numbered names such as `Column0`-`Column63` are the exception: from 64 of them `Dictionary` is faster (BIT-01). An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
 - FrozenDictionary rarely comes out fastest at this scale (up to ~32 entries); it was never the fastest at any column count in the measurements (with string keys; for ints from 0 in sequence or enum keys Frozen takes 0.32-0.36x of `Dictionary` → COL-02)
+- Sparse int keys: a hand-written table twice the entry count, probed linearly (index by multiply-shift, BIT-02), hits at **0.47 / 0.57 / 0.49x** of `Dictionary` (16 / 256 / 4,096 entries). Misses are 0.78x at 16 entries but slower at 256 and 4,096 (1.07x, 1.06x). Keep `Dictionary` when misses dominate → [Results](benchmarks/results/LAB-HashTableDesign.md)
 - `FrozenSet<string>.Contains` is faster for misses at some counts (against `HashSet<string>`: 0.52x at 4 entries and 0.66x at 64, 1.06x at 16 and 1.22x at 256). Hits are 0.94-1.06x, and with construction included it is 2.9-7.4x slower from 16 entries. For a set fixed at compile time a `switch` (or an `||` chain at 4 entries) takes 0.29-0.63x on hits (misses tie or lose from 64 entries) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ No issues
@@ -3154,6 +3495,115 @@ lock (sync)
 
 ---
 
+### 🗃️ COL-09: Top N with a fixed-size heap
+
+**Goal:** To take only the top N of many items, do not copy and sort the whole input. Keep a min-heap of N items and push only what beats the current N-th.
+
+- `OrderByDescending(…).Take(n)` copies the elements and their keys for the full length (2.0 MB at 100,000 items). Copying and calling `Sort` orders everything and is slower still
+- The standard `PriorityQueue<TElement, TPriority>(n)` is enough. Once full, compare with the minimum through `TryPeek` and call `DequeueEnqueue` only when the item is larger
+- A hand-written array heap (`SiftDown` only) allocates a single `T[n]` and runs at 0.76-1.07x of `PriorityQueue` depending on the sizes
+
+```csharp
+// ❌ Copies and orders everything, then uses the head
+var top = items.OrderByDescending(static x => x.Score).Take(n).ToArray();
+
+// ✅ A min-heap of n items that takes only what beats the current n-th
+var queue = new PriorityQueue<ScoredItem, double>(n);
+foreach (var item in items)
+{
+    if (queue.Count < n)
+    {
+        queue.Enqueue(item, item.Score);
+    }
+    else if (queue.TryPeek(out _, out var lowest) && (item.Score > lowest))
+    {
+        queue.DequeueEnqueue(item, item.Score);
+    }
+}
+```
+
+**Measured (net11 / x86-64-v4, shuffled input):**
+
+| Items, taken | `OrderBy.Take` (baseline) | Copy and sort | **`PriorityQueue`** | Hand-written heap |
+|---|---:|---:|---:|---:|
+| 1,000, 10 | 3.41 µs, 20,392 B | 12.2 µs (3.57x) | **0.87 µs (0.26x), 336 B** | 0.66 µs (0.19x), 104 B |
+| 1,000, 100 | 5.10 µs, 21,112 B | 12.5 µs (2.45x) | **3.62 µs (0.71x), 2,496 B** | 3.87 µs (0.76x), 824 B |
+| 100,000, 10 | 1,456 µs, 2.0 MB | 8,402 µs (5.79x) | **89.4 µs (0.06x), 336 B** | 86.3 µs (0.06x), 104 B |
+| 100,000, 100 | 1,389 µs, 2.0 MB | 8,344 µs (6.01x) | **105.6 µs (0.08x), 2,496 B** | 96.4 µs (0.07x), 824 B |
+
+With input already ordered toward the taken end (ascending, so every item replaces one), most cases are slower than the baseline:
+
+| Items, taken | `OrderBy.Take` (baseline) | `PriorityQueue` | Hand-written heap |
+|---|---:|---:|---:|
+| 1,000, 10 / 100 | 3.42 / 3.80 µs | 1.65x / 2.64x | 1.77x / 2.89x |
+| 100,000, 10 / 100 | 584 / 588 µs | 0.97x / 2.12x | 1.03x / 3.93x |
+
+→ [Results](benchmarks/results/COL-09-TopK.md)
+
+**AOT:** ✅ No issues
+
+**Caveats:**
+
+- **When the input is already ordered toward the taken end (taking the largest from an ascending sequence), keep `OrderBy.Take`.** For input of unknown order, default to `PriorityQueue` and use a hand-written heap only where that last gap matters
+- `Dequeue` returns the smallest first, so fill the result array from the end
+- With ties, which items are kept and their order do not match the stable order of `OrderByDescending`
+
+### 🗃️ COL-10: An LRU built on timestamps
+
+**Purpose:** Represent the LRU order of a hit-heavy cache with a stamp per entry (an ever-increasing number) and stop relinking a linked list on every hit.
+
+**Effect (measured, net11 / x86-64-v4, against an LRU of `Dictionary` + `LinkedList`):**
+
+| Operation | Linked list | Stamps, scan all | Stamps, look at 8 |
+|---|---:|---:|---:|
+| Hit (1,024 entries) | 11.77 ns | **2.25 ns (0.19)** | same |
+| Adding when full (128 entries) | 13.65 ns / 48 B | 44.05 ns / 0 B (3.23x) | 50.92 ns / 0 B (3.73x) |
+| Adding when full (1,024 entries) | 14.44 ns / 48 B | 247.4 ns / 0 B (17.1x) | **47.57 ns / 0 B (3.29x)** |
+
+- Hits become 0.19x. Adds lose the allocation but get slower because they search for the entry to evict
+- **Only for caches with far more hits than adds.** A hit saves 9.5 ns and an add costs 33 ns more (looking at 8), so it pays once hits outnumber adds four to one
+- Scanning all stamps slows down in proportion to the size. For large caches, look at 8 only
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ A hit only writes a stamp; no relinking of a linked list
+public bool TryGet(int key, out int value)
+{
+    ref var index = ref CollectionsMarshal.GetValueRefOrNullRef(map, key);
+    if (Unsafe.IsNullRef(ref index))
+    {
+        value = 0;
+        return false;
+    }
+
+    stamps[index] = ++clock;
+    value = values[index];
+    return true;
+}
+
+// Adding when full: look at 8 slots only and evict the one with the oldest stamp
+var index = random.Next(capacity);
+for (var i = 1; i < 8; i++)
+{
+    var candidate = random.Next(capacity);
+    if (stamps[candidate] < stamps[index])
+    {
+        index = candidate;
+    }
+}
+```
+
+**Use cases:** caches of parse or conversion results, reuse of connections or handles, read-heavy metadata caches.
+
+**Caveat:** Looking at 8 entries is not an exact LRU (it can evict an entry that is not among the oldest). Keep the linked list when the eviction order must be exact.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/LruTouchBenchmark.cs) / [Results](benchmarks/results/COL-10-StampedLru.md)
+
+---
+
 ## 🔤 TXT: Strings and formatting
 
 ### 🔤 TXT-01: Formatting and conversion with lookup tables
@@ -3380,7 +3830,7 @@ public readonly struct Measure : ISpanFormattable
 
 The 80 B is the result string itself (the floor that cannot be reduced further). `string.Create` is the fastest, allocating only the single result. → [Results](benchmarks/results/TXT-07-StringCreate.md)
 
-**Caveats:** `string.Create` requires **knowing the length up front**. When you cannot, use TXT-02 (ValueStringBuilder).
+**Caveats:** `string.Create` requires **knowing the length up front**. When you cannot, use TXT-02 (ValueStringBuilder). Writing once into a stack buffer to learn the length and then creating the string **pays only when the text fits on the stack** (4 items: 31.9 ns / 440 B → 28.2 ns / 112 B, 0.88x); when it does not fit and is written twice it slows to **343 ns (1.58x)**. At both lengths, a `DefaultInterpolatedStringHandler` that starts on a stack buffer and grows from the pool is faster (25.9 ns, 206 ns) → [Results](benchmarks/results/TXT-07-StringCreate.md)
 
 **The hole type when writing your own interpolation handler:** if `AppendFormatted<T>` decides whether `T` is `ISpanFormattable` **from the type argument alone**, a hole typed `object` / `IFormattable` / `Nullable<>` builds a string instead of going through `TryFormat`, even when it holds an `int` or a `DateTime`. Put the runtime `value is ISpanFormattable` test in one place, exactly as the BCL's `DefaultInterpolatedStringHandler` does (for a value-type hole the JIT removes both the test and the box). Reference numbers (Zen 3 machine): an `int` in an `object` hole went **36.5 ns / 32 B → 16.7 ns / 0 B**, and an `int?` **55.1 ns / 56 B → 43.3 ns / 24 B**. Same reasoning as TXT-11's per-type fast path.
 
@@ -3601,6 +4051,90 @@ public static string Convert(object value) => value switch
 
 **Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ObjectToStringBenchmark.cs) / [Results](benchmarks/results/TXT-11-ObjectToStringFastPath.md)
 
+### 🔤 TXT-12: Formatting whole and two-decimal `double` values ahead of time
+
+**Purpose:** Write a `double` that ends as a whole number or at two decimals, such as a price or a percentage, through integer formatting of the value times 100, and skip the shortest-text computation.
+
+**Effect (measured, net11 / x86-64-v4, `TryFormat` into a `Span<char>`, InvariantCulture):**
+
+| Value | Default format | Ahead of time | `"0.##"` | Ahead of time |
+|---|---:|---:|---:|---:|
+| Whole number | 30.28 ns | **4.86 ns (0.16)** | 58.49 ns | **4.36 ns (0.07)** |
+| Two decimals | 37.52 | **6.07 (0.16)** | 58.70 | **5.96 (0.10)** |
+| Full-precision value | 59.65 | 60.14 (1.01) | 55.14 | **5.94 (0.11)** |
+
+- NativeAOT widens the gap because its standard formatting is heavier: default format, whole number 50.36 → **7.92 ns**, two decimals 61.64 → **7.18 ns (0.12)**; `"0.##"` is **0.09x** for all three kinds. net10 has the same order (two decimals 39.99 → 6.02 ns)
+- **With the default format, full-precision values get slower by the cost of the check** (net10 61.16 → 62.07 ns, AOT 77.43 → 78.15 ns; they overlap on net11). It still pays off once 4% of the values are whole numbers or two decimals (2% on AOT)
+- A whole-number-only shortcut (write it as a `long` when `(long)value == value`) is faster still at 2.98 ns, but does nothing for two decimals
+- The output is the same text as the standard formatting (checked for 8 million values and both formats on net10 and net11). The `"0.##"` shortcut sends values close to a rounding boundary to the standard formatting
+
+**AOT:** ✅ No issues (the gap is larger than under the JIT, as above)
+
+**Example:**
+
+```csharp
+// ✅ A value that comes back as an integer after scaling by 100 is written as that integer plus a decimal point
+var scaled = value * 100;
+if (Math.Abs(scaled) < 1e15)
+{
+    var integer = (long)Math.Round(scaled);
+    if ((integer / 100.0 == value) && ((integer != 0) || !double.IsNegative(value)))
+    {
+        return TryFormatScaled(integer, destination, out charsWritten);
+    }
+}
+
+// ❌ Computing the shortest text every time, even for whole numbers and two decimals
+return value.TryFormat(destination, out charsWritten, default, CultureInfo.InvariantCulture);
+```
+
+**Use cases:** writing prices, unit costs and percentages to JSON or CSV, logging measured values.
+
+**Caveat:** Not for culture-aware formats (`"N2"`, group separators) or values that need exponent notation. This form writes only the InvariantCulture decimal point.
+
+**Repository implementation:** [DoubleFormatter.cs](src/PerformancePatterns/Txt/DoubleFormatter.cs) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Txt/DoubleFormatterBenchmark.cs) / [Results](benchmarks/results/TXT-12-DoubleFormatter.md)
+
+---
+
+### 🔤 TXT-13: Parsing fixed-width digit strings in one go
+
+**Purpose:** Check and convert a UTF-8 digit string of known width (an 8-digit date, time or slip number) with a single 8-byte read instead of going through `int.TryParse`.
+
+**Effect (measured, net11 / x86-64-v4, one 8-digit UTF-8 string):**
+
+| Form | Time | Ratio |
+|---|---:|---:|
+| `int.TryParse(span, NumberStyles.None, …)` | 5.98 ns | 1.00 |
+| One digit at a time, stopping at the first non-digit | 2.92 ns | 0.49 |
+| One digit at a time, checking for errors at the end | 4.18 ns | 0.70 |
+| **8 digits as one `ulong`** | **1.95 ns** | **0.33** |
+
+- A digit-by-digit loop already halves the time. The 8-at-once form does the check (is every byte `'0'`-`'9'`) and the conversion with constant additions and subtractions and two multiplications
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ Read 8 digits as one ulong and check and convert them at once (assumes little-endian)
+var digits = BinaryPrimitives.ReadUInt64LittleEndian(text);
+var valid = (((digits + 0x4646464646464646) | (digits - 0x3030303030303030)) & 0x8080808080808080) == 0;
+digits -= 0x3030303030303030;
+digits = (digits * 10) + (digits >> 8);
+value = (int)((((digits & 0x000000FF000000FF) * 0x000F424000000064)
+    + (((digits >> 16) & 0x000000FF000000FF) * 0x0000271000000001)) >> 32);
+return valid;
+```
+
+**Use cases:** date (`yyyyMMdd`), time and number fields in fixed-length records; the reverse of TXT-09's fixed-width formatting.
+
+**Caveats:**
+
+- `int.TryParse` accepts a trailing NUL (`"1234567\0"` passes even with `NumberStyles.None`). The hand-written forms reject it, so decide which result you want before switching
+- The 8-at-once form assumes little-endian. Use the digit-by-digit loop for fields with a sign, spaces or another width
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/FixedDigitsBenchmark.cs) / [Results](benchmarks/results/TXT-13-FixedDigits.md)
+
 ---
 
 ## 🔄 ASY: Asynchronous
@@ -3795,7 +4329,9 @@ public void Notify()
 **Key design points:**
 
 - **Take the `Task` to wait on before computing the next due time.** Read afterwards, it can already be the new TCS swapped in by a `Notify()` during the computation, and the added job goes unnoticed until the wait hits its cap
-- **Wait with `WaitAsync`, not `Task.WhenAny(…, Task.Delay(…))`.** In the `WhenAny` form the `Task.Delay` timer stays alive until its due time after a wake-up, so timers pile up with every notification. `SuppressThrowing` moves on to the next pass without throwing on timeout or cancellation
+- **Wait with `WaitAsync`, not `Task.WhenAny(…, Task.Delay(…))`.** In the `WhenAny` form the `Task.Delay` timer stays alive until its due time after a wake-up, so timers pile up with every notification. `SuppressThrowing` moves on to the next pass without throwing on timeout or cancellation. One wait that was already signaled goes **449.3 ns / 896 B → 70.3 ns / 264 B (0.16x)**
+- **When the loop is woken often, wait on an `IValueTaskSource<bool>` that reuses one timer.** Re-arming the deadline with `Timer.Change` on every wait and completing through `ManualResetValueTaskSourceCore<bool>` ([`WakeSource`](benchmarks/PerformancePatterns.Benchmarks/Lab/SchedulerWaitBenchmark.cs)) costs **53.7 ns / 0 B (0.12x)**. Only one loop can wait on it. A late timeout from the previous wait can end the next wait early, so check the time on every wake-up
+- **Do not wait with a timed `SemaphoreSlim.WaitAsync`.** It costs 469.6 ns / 720 B, no better than the `WhenAny` form
 - **Cap the wait duration** (say, one hour). Long waits are vulnerable to system clock changes and drift
 - Read the time for due checks from a monotonic clock, per SYS-01 (TickCount64 / GetTimestamp)
 - Reuse the due-job list by calling `Clear()` each pass. Write continuations in the static + state form `ContinueWith(static (t, state) => ..., this, ...)` (DSP-04)
@@ -3914,6 +4450,48 @@ if (delay.IsCanceled)
 
 **Caveats:** Methods with `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` and async methods that use stackalloc before an await also become runtime-async on 11.0.0 and behaved as with the flag off (unlike the official docs' "pooling builders are excluded" and the spec's "localloc is forbidden"; ignoring the builder attribute is under discussion in [dotnet/roslyn#84061](https://github.com/dotnet/roslyn/issues/84061)). To turn it off, remove `runtime-async=on` from `Features`; the documented `<UseRuntimeAsync>false</UseRuntimeAsync>` has no effect. Tools that rewrite IL need a version that understands runtime-async IL (e.g. [open-telemetry/opentelemetry-dotnet-instrumentation#5447](https://github.com/open-telemetry/opentelemetry-dotnet-instrumentation/issues/5447)). → [Results](benchmarks/results/ASY-09-RuntimeAsyncAdoption.md)
 
+### 🔄 ASY-10: Setting the `AsyncLocal` holder only once
+
+**Purpose:** Put an `AsyncLocal<T>` value that is rewritten often into a reference-type holder, set the holder once, and stop rebuilding the execution context on every write.
+
+**Effect (measured, net11 / x86-64-v4, one write or read):**
+
+| | 0 other `AsyncLocal`s | 4 others |
+|---|---:|---:|
+| Replacing the value (baseline) | 12.20 ns / 112 B | 20.56 ns / 208 B |
+| Setting the same reference again | 1.02 ns / 0 B (0.08) | 1.89 ns / 0 B (0.09) |
+| **Writing inside the holder** | **0.96 ns / 0 B (0.08)** | **2.10 ns / 0 B (0.10)** |
+| Reading | 0.95 ns | 2.00 ns |
+
+- Setting `Value` to a different value copies and rebuilds the `ExecutionContext`. Setting the same reference does not
+- **More `AsyncLocal`s make reads slower too** (0.95 → 2.00 ns). Gather per-flow values into one holder behind one `AsyncLocal`
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+internal sealed class AmbientState
+{
+    public int Value;
+}
+
+private static readonly AsyncLocal<AmbientState?> Current = new();
+
+// ❌ Every write rebuilds the execution context (112 B)
+valueLocal.Value = id;
+
+// ✅ Set the holder once at the start of the flow, then write inside it
+Current.Value ??= new AmbientState();
+Current.Value.Value = id;
+```
+
+**Use cases:** correlation IDs, transactions and logging context per request that get updated several times along the flow.
+
+**Caveat:** A change inside the holder is visible to every flow that inherited the holder (a child flow split off with `Task.Run` and the continuation after `await` point to the same holder). If a child flow needs its own value, set a new holder in that flow.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/AsyncLocalWriteBenchmark.cs) / [Results](benchmarks/results/ASY-10-AsyncLocalWrite.md)
+
 ---
 
 ## 🔒 CON: Concurrency and synchronization
@@ -3969,6 +4547,7 @@ public static void EnsureInitialized()
 
 **Caveats:**
 
+- **If the call keeps coming after the work is done, read with `Volatile.Read` before entering `Interlocked`.** `Interlocked` takes the cache line exclusively even when the value does not change. With the variable already at its value, one thread goes **3.91 → 0.22 ns (0.06x)** and four threads hitting the same variable go **31.0 → 0.47 ns (0.02x)**. → [Results](benchmarks/results/CON-01-DisposeGuard.md)
 - **In types that do not need thread safety (single-threaded ref structs and the like) a plain bool is the fastest option (0.40ns) and is good enough.** This pattern is about avoiding a lock when you do need thread-safe exclusion
 - `Interlocked` has no bool overload, so express the flag as an `int` (0/1). If you wrap it to look like a bool, the standard shape is an AtomicBoolean storing true as -1 (all bits set)
 - Note that the `Exchange` form returns without waiting for initialization to finish. Use `Lazy<T>`, or a lock with double-checking, when callers must wait
@@ -4098,6 +4677,182 @@ private readonly long[] strided = new long[workerCount * 16];   // 16 * 8 = 128-
 - Cache line width is hardware dependent. These numbers are from Zen 3 (64-byte lines plus adjacent line prefetching)
 
 ---
+
+### 🔒 CON-04: Splitting `Parallel` work into chunks
+
+**Purpose:** When processing an array with `Parallel.For`, do not call a delegate per element. Split the work into one chunk per core and process each chunk with a sequential loop (SIMD where possible).
+
+**Effect (measured, net11 / x86-64-v4, 24 logical cores):**
+
+Summing `int`s (very little work per item):
+
+| Items | Sequential (SIMD) | Per element | **Chunks** | PLINQ `Sum` |
+|---:|---:|---:|---:|---:|
+| 10,000 | 0.46 µs | 27.0 µs (58.6x) | 5.0 µs (10.9x) | 10.7 µs (23.4x) |
+| 100,000 | 4.99 µs | 47.1 µs (9.46x) | 9.56 µs (1.92x) | 32.3 µs (6.47x) |
+| 1,000,000 | 50.8 µs | 181 µs (3.57x) | **17.8 µs (0.35)** | 174 µs (3.43x) |
+| 10,000,000 | 587 µs | 1,617 µs (2.76x) | **401 µs (0.68)** | 1,547 µs (2.64x) |
+
+A computation of about 14 ns per item (`Math.Sin` and `Math.Exp`):
+
+| Items | Sequential | Per element | `Partitioner.Create` | **Chunks** |
+|---:|---:|---:|---:|---:|
+| 1,000 | 4.52 µs | 20.9 µs (4.63x) | 59.0 µs (13.1x) | 9.97 µs (2.21x) |
+| 10,000 | 54.6 µs | 46.7 µs (0.85) | 63.8 µs (1.17x) | **22.3 µs (0.41)** |
+| 100,000 | 564 µs | 144 µs (0.26) | **97.3 µs (0.17)** | 149 µs (0.26) |
+
+- For the light sum, **per-element work and PLINQ are slower than sequential at every length**. Chunks beat sequential from 1,000,000 items (at 10,000,000 memory bandwidth caps it at 0.68x)
+- The heavier each item, the sooner per-element work pays (from 10,000 items for the computation). Even there, chunks are 0.48x of per-element work at 10,000. **The lighter each item, the more it pays to split into chunks**
+- Parallelism pays from amounts that take tens of µs or more sequentially. Do not parallelize shorter work
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ❌ Calling a delegate per element
+Parallel.For(0, source.Length, () => 0, (i, _, local) => local + source[i], ...);
+
+// ✅ Split by core count and sum each chunk sequentially with SIMD
+var workers = Environment.ProcessorCount;
+var results = new int[workers];
+Parallel.For(0, workers, i =>
+{
+    var start = (int)((long)source.Length * i / workers);
+    var end = (int)((long)source.Length * (i + 1) / workers);
+    results[i] = Sum(source.AsSpan(start, end - start));
+});
+return Sum(results);
+```
+
+**Use cases:** aggregating or transforming large arrays, per-row processing of images or matrices, validating large batches.
+
+**Caveat:** A fixed number of chunks waits for the slowest one when the work per chunk varies. When it varies, leave it to `Partitioner.Create(0, length)` (0.17x for the computation at 100,000 items).
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ParallelSumBenchmark.cs) / [Results](benchmarks/results/CON-04-ParallelChunk.md)
+
+---
+
+### 🔒 CON-05: Spinning briefly before a handoff
+
+**Purpose:** Where two threads hand work back and forth, wait for a signal that should arrive soon by spinning briefly instead of through a kernel wait, and avoid the kernel's wait-and-wake round trip.
+
+**Effect (measured, net11 / x86-64-v4, one round trip between two threads, by the time to produce the reply):**
+
+| Signal | Reply 0 µs | Reply 2 µs | Reply 20 µs |
+|---|---:|---:|---:|
+| `AutoResetEvent` | 7.07 µs | 10.26 µs | 28.39 µs |
+| `SemaphoreSlim` | 0.25-0.27 µs | **2.36 µs (0.23)** | **20.41 µs (0.72)** |
+| `ManualResetEventSlim` (no spinning) | 6.83 µs | 11.20 µs | 28.82 µs |
+| `ManualResetEventSlim` (default) | 0.13-0.18 µs | **2.29 µs (0.22)** | 25.59 µs (0.90) |
+| `ManualResetEventSlim` (spins up to 2,047) | 0.21 µs | **2.30 µs (0.22)** | **20.24 µs (0.71)** |
+| Spinning with a time limit (example below) | 0.27 µs | **2.27 µs (0.22)** | **20.36 µs (0.72)** |
+
+- When the reply comes within a few µs, every spin-then-sleep form is 0.22-0.23x of `AutoResetEvent`. **Default to `SemaphoreSlim` or `ManualResetEventSlim`**
+- **When replies take longer, bound the spin by time.** At a 20 µs reply the default `ManualResetEventSlim` finishes spinning and goes to sleep (25.6 µs); the time-bounded and long-spinning forms take 20.2-20.4 µs
+- The reply-0 µs rows jitter because the CPU mixes Zen 5 and Zen 5c cores (range of two runs)
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ Within 50 µs of the previous wait, spin for up to 25 µs, then sleep
+public void Wait()
+{
+    var start = Stopwatch.GetTimestamp();
+    if ((start - lastWait) < BurstTicks)
+    {
+        do
+        {
+            if (Volatile.Read(ref state) == Signaled)
+            {
+                break;
+            }
+
+            Thread.SpinWait(4);
+        }
+        while ((Stopwatch.GetTimestamp() - start) < SpinTicks);
+    }
+
+    if (Interlocked.CompareExchange(ref state, Parked, Empty) == Empty)
+    {
+        handle.WaitOne();
+    }
+
+    Volatile.Write(ref state, Empty);
+    lastWait = Stopwatch.GetTimestamp();
+}
+```
+
+**Use cases:** one-to-one producer/consumer pipelines, handing requests and responses across threads, game and audio processing loops.
+
+**Caveat:** Spinning keeps one core busy. Where cores are scarce or many threads wait, use a form that does not spin (`AutoResetEvent` or `SemaphoreSlim.WaitAsync`).
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/HandoffSpinBenchmark.cs) / [Results](benchmarks/results/CON-05-HandoffSpin.md)
+
+---
+
+### 🔒 CON-06: Snapshots of read-mostly values
+
+**Purpose:** Let many threads read a multi-field value that is rarely written (settings, statistics, a routing table) without taking a lock.
+
+**Effect (measured, net11 / x86-64-v4, a value of four `long`s):**
+
+| Storage | Read (1 thread) | Read (4 threads) | Write |
+|---|---:|---:|---:|
+| `lock` | 9.89 ns | 164.8 ns | 10.40 ns |
+| **Version number (seqlock)** | **1.27 ns (0.13)** | **2.92 ns (0.02)** | 10.98 ns / 0 B |
+| **Replacement (immutable holder)** | **0.84 ns (0.08)** | **1.99 ns (0.01)** | 3.80 ns / 48 B |
+
+- With four reading threads `lock` gets 17x slower than with one; the version number and replacement barely change
+- **How to choose: replacement when writes are rare; the version number when a write must not allocate** (its writes cost about the same as `lock`)
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ✅ Replacement: build a new holder on every write and swap one reference
+private Snapshot current = new(default);
+
+public StateValue Read() => Volatile.Read(ref current).Value;
+
+public void Write(StateValue value) => Volatile.Write(ref current, new Snapshot(value));
+
+// ✅ Version: the writer makes it odd, writes, and makes it even again; the reader uses the copy only if the number did not change
+public StateValue Read()
+{
+    var spinner = default(SpinWait);
+    while (true)
+    {
+        var before = Volatile.Read(ref version);
+        if ((before & 1) == 0)
+        {
+            var copy = value;
+            Volatile.ReadBarrier();
+            if (version == before)
+            {
+                return copy;
+            }
+        }
+
+        spinner.SpinOnce();
+    }
+}
+```
+
+**Use cases:** settings swapped at run time, statistics for monitoring, read-only routing or permission tables.
+
+**Caveats:**
+
+- The version-number form uses `Volatile.ReadBarrier` and `Volatile.WriteBarrier` (from .NET 10). **Do not use the value until the number is confirmed** (it can be read halfway through a write)
+- With more than one writer in the version-number form, serialize the writers with `lock`
+- With replacement, never modify a holder after publishing it (readers may keep holding an old reference)
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/SnapshotReadBenchmark.cs) / [Results](benchmarks/results/CON-06-SnapshotRead.md)
+
+---
 ## 🖥️ SYS: System and OS facilities
 
 ### 🖥️ SYS-01: Low-cost time and elapsed-time reads
@@ -4122,6 +4877,45 @@ private readonly long[] strided = new long[workerCount * 16];   // 16 * 8 = 128-
 - Abstract behind `TimeProvider` (.NET 8+) where testability matters, and call the API directly only on hot paths
 
 **Use cases:** Cache expiry, rate limiters, retry and timeout management, lightweight metrics.
+
+### 🖥️ SYS-02: Not measuring when nobody listens
+
+**Purpose:** Take `System.Diagnostics.Metrics` measurements only when `Instrument.Enabled` says a listener is attached, and skip the clock read and the record call otherwise.
+
+**Effect (measured, net11 / x86-64-v4, recording to a `Histogram<double>` with one tag):**
+
+| | Always measure | Measure after checking `Enabled` | Work only |
+|---|---:|---:|---:|
+| No listener | 41.67 ns | **1.69 ns (0.04)** | 1.62 ns |
+| Listener attached | 41.98 | 42.08 (1.00) | 1.64 |
+
+- With no listener, the cost of measuring nearly disappears (0.07 ns over the work alone)
+- With a listener, the `Enabled` check is too small to measure
+
+**AOT:** ✅ No issues
+
+**Example:**
+
+```csharp
+// ❌ Reading the clock and calling Record with no listener
+var start = Stopwatch.GetTimestamp();
+var result = Work();
+histogram.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
+
+// ✅ Check Enabled first
+var start = histogram.Enabled ? Stopwatch.GetTimestamp() : 0;
+var result = Work();
+if (start != 0)
+{
+    histogram.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
+}
+```
+
+**Use cases:** duration and count metrics inside a library, metrics that OpenTelemetry collects only in some deployments.
+
+**Caveat:** `Enabled` turns `true` once a listener attaches. Read it once before taking the value and use the same decision for starting and recording (if it changes in between, the record call is simply skipped).
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/MetricsGateBenchmark.cs) / [Results](benchmarks/results/SYS-02-MetricsGate.md)
 
 ---
 
@@ -4278,6 +5072,7 @@ The `Call` vs `Callvirt` substitution, on the other hand, measured 6.36 vs 6.46 
 | enum specialization | Apply a name switch; make ToString return constants from a switch | Reduces to TXT-10 / COL-04 |
 | Collection conversion | Fixed capacity + `SetCount` + a loop writing straight into the Span | COL-01 / COL-06 |
 | Change notification / events | Bake EventArgs into static readonly fields; shape by subscriber count | DSP-03 / DSP-04 |
+| Per-type metadata tables | Keep only `Instance` on the type and move the table to a nested type (split the type initializer) | LAB-TypeInitGranularity (startup 0.47x, 0.40x on AOT) |
 
 **❌ Code you must not emit (anti-generation):** typeof caching (R-01), unconditional Frozen conversion (R-08), readonly for performance (R-10), CopyBlock substitution (R-14), hand-written digit padding (R-16), Call substitution (R-17), manual ref walking (R-02), hand-rolled hash loops (BIT-04), and making a runtime Type-keyed dictionary the main path (TYP-01). The full list with reasons is in section 9 of the [generated code pattern collection](docs/generated-code-patterns.md).
 
@@ -4329,6 +5124,57 @@ Under ② the invokers and `ci.Invoke` run about 10x slower than under ①, and 
 - ② is what `dotnet run` of a `PublishAot=true` project gives you (nothing is published, so it stays on the JIT). ② and ③ report the same `RuntimeFeature` values; tell them apart by `JitInfo.GetCompiledMethodCount()` (0 only under ③; an app published with ReadyToRun does not read 0 either)
 - The invokers are .NET 8+. On a multi-target that still includes `net8.0`, passing a collection expression as a `Span` makes the compiler emit an internal `InlineArray` type and the DLL grows by 3-4 KB
 - 💥 Without the wrapping, the exception type changes for `Type.Missing`, indexers, hand-written `ConstructorInfo` and so on. Treat it as aligning the AOT path with the JIT path (the Emit version does not wrap either)
+
+### 🏭 GEN-04: Generated code that unrolls into a struct visitor
+
+**Purpose:** For code that walks a type's members in order (checksums, writing out, comparison), do not generate one routine per task. Generate **only the member sequence** as `Accept<TVisitor>(ref TVisitor)` and write each task as a struct visitor.
+
+**Effect (measured, processing one type with 6 members):**
+
+| Form | net11 / x86-64-v4 | NativeAOT |
+|---|---:|---:|
+| Hand-written | 1.64 ns | 1.86 ns |
+| **Struct visitor** | **1.67 ns (1.02)** | **3.09 ns (1.66)** |
+| Interface visitor (one kind) | 2.70 ns (1.65) | 9.51 ns (5.10) |
+| Interface visitor (four kinds mixed) | 8.24 ns (5.04) | 12.53 ns (6.72) |
+| Table of getters (`Func<T, object>[]`) | 17.48 ns / 120 B (10.7) | 17.73 ns / 120 B (9.51) |
+
+- Under the JIT the struct visitor overlaps the hand-written code (it is specialized per type argument and `Visit` inlines)
+- **On NativeAOT it is 1.66x of the hand-written code**, but 0.33x of the interface visitor
+- **Do not build tables that return values as `object`.** Value types get boxed and it is the slowest form
+
+**AOT:** ✅ No issues (the gap to hand-written code is larger than under the JIT, as above)
+
+**Example:**
+
+```csharp
+public interface IMemberVisitor
+{
+    void Visit(int value);
+
+    void Visit(string value);
+}
+
+// ✅ Generate only the member sequence; the visitor is a struct type argument
+internal readonly struct OrderShape(Order order) : IMemberShape
+{
+    public void Accept<TVisitor>(ref TVisitor visitor)
+        where TVisitor : struct, IMemberVisitor
+    {
+        visitor.Visit(order.Id);
+        visitor.Visit(order.Name);
+    }
+}
+
+// ❌ A table of getters (values come back as object, value types get boxed)
+static readonly Func<Order, object>[] Getters = [static x => x.Id, static x => x.Name];
+```
+
+**Use cases:** checksums, equality, serialization and change detection produced by a Source Generator. One piece of generated code serves every task.
+
+**Caveat:** Passing the visitor as a reference type or through an interface variable defeats the specialization and gives the interface-visitor numbers. Pass the struct by `ref`.
+
+**Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ShapeVisitorBenchmark.cs) / [Results](benchmarks/results/GEN-04-ShapeVisitor.md)
 
 ---
 
@@ -4400,6 +5246,7 @@ Every measurement in this document was taken under **JIT (net10, Dynamic PGO ena
 | Hash source for Type keys (TYP-07) | `TypeHandle.Value` 0.62x on hit vs the virtual `GetHashCode` | **The ranking reverses.** The virtual call becomes the fastest of the three (the closed type graph lets it be statically devirtualized); handle is 1.08x hit / 1.19x miss and identity 1.18x / 1.23x against it | **Use the plain `type.GetHashCode()`.** The handle trick is a pessimization here. Its 8-byte alignment does still hold, so the `>> 3` stays correct - it just stops paying |
 | Key type for a Type-keyed dictionary (TYP-07 supplement) | `RuntimeTypeHandle` key 0.72x on hit; a class comparer over `TypeHandle.Value` ties it | **The premise holds and the gap widens.** `Dictionary<Type>` runs 2x slower than under the JIT because the interface calls into the comparer are not devirtualized, while the `RuntimeTypeHandle` key stays on the value-type-key path at 0.50x hit / 0.62x miss. The class comparer does nothing (0.94x / 1.03x, 1.11x in the dispatch shape) | **Key by `RuntimeTypeHandle` when shipping AOT (or by `IntPtr` without collectible ALCs).** Do not take the comparer route |
 | 0 B that relies on escape analysis and PGO (STK-03, STK-06, the net10 table) | A monomorphic `IEnumerable<int>` is 1.06x of the array with 0 B; `new byte[16-256]` that stays in the method is 0 B | **Measured: inlining and PGO make them allocate.** A monomorphic `IEnumerable<int>` is 15.3x with 32 B. `new byte[N]` is 0 B when used only inside the method, but passing it to a small helper with no attribute (takes a `Span`, fills and sums it) allocates 40-280 B (the JIT inlines that helper and gets 0 B). A non-escaping box is 0 B | When shipping AOT, write the struct enumerator (STK-03, 0.99x and 0 B under AOT too) and `stackalloc` (STK-06, 0 B) by hand. → [Results](benchmarks/results/NET11-Revalidation.md#smallarrayescapebenchmark) |
+| Chains composed through type arguments (DSP-07) | At 1,024 items: struct 1.16x, delegates 1.90x, LINQ 2.58x (against the hand-written loop) | **Measured: only delegates and LINQ get heavier.** Delegates 6.97x, LINQ 39.8x, while the struct stays at 1.10x | Build chains fixed at compile time from structs |
 
 **What AOT makes better instead (measured):** Type-initializer-based caches and static tables such as TYP-04 / TYP-06 do run fully optimized from the very first call - a cold-start probe reaches its steady state of **1.20 ns from batch 1** under AOT, while the JIT needs about 10,000 calls to get there and passes through a **3,418 ns/call tier1 recompilation spike** on the way. AOT's steady state is also **2.9x faster** (1.20 vs 3.45 ns). The stronger reason to pre-compute per-type artifacts under AOT is the alternative: recomputing one through reflection at the call site costs **~125 ns/call under AOT vs ~4.85 ns under JIT**, roughly 26x worse and never improving. → [Results](benchmarks/results/LAB-AotAssumptions.md). A value is baked into the executable **only when its initializer can be computed at publish time**; a type with even one initializer that cannot is initialized at run time, and every static read then carries an initialized-yet check ([AOTS-11](docs/aot-compatibility.md#aots-11-project-settings-and-ci-verification)). The R-01 half of this claim (caching the `typeof` operator itself) has **not** been verified under AOT.
 
@@ -4422,7 +5269,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-07 | `SearchValues` for 2-3 candidate characters | The dedicated `IndexOfAny(char, char)` overload is faster |
 | R-08 | Adopting `FrozenDictionary` unconditionally | 5-11x construction cost; lookups are faster only for ints from 0 in sequence, enums and `(Type, Type?)` keys |
 | R-09 | Using `fixed` pointers where Span would do | The same speed or slower (pinning adds fixed cost) |
-| R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable |
+| R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable (calling a large type-argument struct without inlining is slower instead → MEM-04) |
 | R-11 | Holding a delegate bound directly to a static method | Going through a thunk can make it the slowest call form of all |
 | R-12 | ref field cursors for iteration (C# 11) | Ties Span + for (1.00x), and reading one element at a time through a cursor is 1.32x slower |
 | R-13 | Pinned (POH) buffers for performance | fixed measures as free, while POH allocation costs 17.5x plus Gen2 |
@@ -4434,7 +5281,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-19 | "P/Invoke speed-up" as a pattern (LibraryImport / SuppressGCTransition) | LibraryImport is the standard declaration form; SuppressGCTransition shows no gain |
 | R-20 | Ref-returning accessor via `[UnscopedRef]` (for performance) | 1.02-1.07x against a get/set pair, CIs overlapping on both machines; no axis improves (the code-size delta is alignment padding) |
 | R-21 | Recovering an index from a ref with `Unsafe.ByteOffset` | 1.45-1.52x against carrying the index, and larger code (same conclusion as R-02) |
-| R-22 | Hand-written general-purpose hash table (ankerl::unordered_dense layout) | Contrary to the source's 3.8x, 1.48x slower than `Dictionary` (slower on x86-64-v3 as well). Most of the gap is the non-randomized hash `Dictionary` uses for strings, which a hand-written table cannot call through public API |
+| R-22 | Hand-written general-purpose hash table (ankerl::unordered_dense layout) | Contrary to the source's 3.8x, 1.48x slower than `Dictionary` (slower on x86-64-v3 as well). Most of the gap is the non-randomized hash `Dictionary` uses for strings, which a hand-written table cannot call through public API (string keys; for sparse int keys see COL-04) |
 | R-23 | Small list backed by InlineArray with heap spill (SmallVec) | Loses 1.76x to a capacity-sized `List<T>` once it spills and allocates more; with a known bound STK-08 already covers it |
 | R-24 | Reshaping code around a net11 slowdown seen in a single process | 5 of the 10 net11 slowdowns vanished in a second process; the cause was placement, the PGO layout or the far call form, not code generation |
 
@@ -4484,6 +5331,7 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Splitting text/binary | SEQ-01 |
 | Struct I/O against a Stream | SEQ-02 |
 | What to override when writing a Stream | SEQ-06 |
+| Reading a whole small file | SEQ-07 |
 | Sequence processing without materializing everything | SEQ-03 |
 | Fast reads from a type-based map | TYP-01 |
 | Dictionary key comparison for value types | TYP-02 |
@@ -4491,6 +5339,7 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Eliminating allocations in internal data structures | MEM-02 |
 | Slicing inside a hot loop | MEM-03 |
 | Slicing an array without allocating | MEM-06 |
+| Filling an array of 3-byte, 24-byte or similar types with one value | MEM-07 |
 | Per-type specialization of generic conversion | JIT-03 / TYP-04 |
 | Removing allocation from a cache hit path | TYP-08 |
 | Encouraging inlining on hot paths | JIT-04 |
@@ -4513,6 +5362,7 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Bitmap traversal and bit counting | BIT-03 |
 | Removing async from plain forwards | ASY-01 |
 | Reading time for TTLs and timeouts | SYS-01 |
+| Measuring durations for metrics | SYS-02 |
 | Eliminating lambda captures | DSP-04 |
 | Designing to allocate only on first use | STK-07 |
 | Preventing repeated Dispose and initialization | CON-01 |
@@ -4525,21 +5375,32 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Zero-allocation string creation | TXT-07 |
 | Character search over many candidates | TXT-08 (use the dedicated overload for 2-3 candidates) |
 | Separating concurrent counters onto cache lines | CON-03 |
+| Processing a large array in parallel | CON-04 |
+| Handing work back and forth between two threads | CON-05 |
+| A value read by many threads and rarely written | CON-06 |
 | Optimizing struct size and field order | MEM-05 |
 | Handling Memory\<T\> inside a loop | BUF-08 |
+| Clearing a reused table of marks, preventing double returns of a lease | BUF-09 |
 | Existence-checked update of a dictionary entry | COL-07 |
 | A lookup that keeps missing | COL-08 |
+| Taking the top N of many items | COL-09 |
+| An LRU cache with many hits | COL-10 |
 | Lane permutation Vector\<T\> cannot express | VEC-02 |
+| Summing or dotting a large array | VEC-03 / VEC-01 |
 | Field-granular reads of variable-length records | STK-10 |
 | Formatting and trimming fixed-length fields | TXT-09 |
 | Matching against a compile-time string set | TXT-10 (COL-04 / BIT-01 above 64 entries or when the set is runtime-only) |
 | Converting a boxed value to string | TXT-11 (keep the fast path to a few types) |
+| Formatting prices and percentages held in `double` | TXT-12 |
+| Turning a fixed-width digit field into an integer | TXT-13 |
 | General-purpose hashing (long inputs, stable values) | BIT-04 |
 | Reading an unknown-length stream without extra copies | SEQ-05 / ASY-03 |
 | Pinning a shared page or buffer while it is read | CON-02 |
 | Searching sorted variable-length keys | BIT-05 |
+| Using an integer pair as a dictionary key | BIT-06 (keep `HashCode.Combine` for outside input) |
 | Hashing a Type known only at runtime | TYP-07 |
 | Invoking an interceptor chain per request | DSP-06 / DSP-05 |
+| A processing chain fixed at compile time | DSP-07 |
 | Precomputing per-type strings and SQL | TYP-06 |
 | Cutting the composition cost of pipelines and callbacks | DSP-05 |
 | Async APIs that usually complete synchronously | ASY-05 |
@@ -4547,9 +5408,11 @@ For the shape to emit per scenario and its evidence see the [generated code patt
 | Sending and receiving large payloads | ASY-07 |
 | Awaiting a Task that may be canceled | ASY-08 |
 | Whether to enable runtime-async | ASY-09 |
+| Rewriting a per-flow value many times | ASY-10 |
 | Column resolution in a DB reader | DAT-01 |
 | Making Emit-generated code itself faster | GEN-01 (AOT incompatible) |
 | Reflection invocation under AOT | GEN-03 |
+| Generated code that walks a type's members | GEN-04 |
 | What to have a Source Generator emit | GEN-02 ([generated code pattern collection](docs/generated-code-patterns.md)) |
 
 ---
