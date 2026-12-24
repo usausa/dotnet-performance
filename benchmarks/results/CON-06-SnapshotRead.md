@@ -2,13 +2,13 @@
 
 ## Read loop in its own method (2026-12-24, HX 370)
 
-- Verdict: **unchanged with four readers** - pinned to four Zen 5 cores, the version number and replacement stay within
-  1.1x from one to four reading threads once the read loop is a `NoInlining` method (`ReadLoop`) called from the
-  `Parallel.For` body
+- Verdict: **only 1.05-1.10x slower with four readers** - pinned to four Zen 5 cores, the version number is 1.09-1.10x and
+  replacement 1.05-1.09x of one reading thread (separated in both runs) once the read loop is a `NoInlining` method
+  (`ReadLoop`) called from the `Parallel.For` body
 - Four Zen 5 cores (`--affinity 85`), Workers=4 / Workers=1, two runs: `VersionedRead` 1.088x / 1.099x (0.831 → 0.904 ns,
   0.829 → 0.911 ns), `ReplacedRead` 1.085x / 1.054x (0.706 → 0.766 ns, 0.730 → 0.770 ns), `LockRead` 17.1x / 16.0x
 - Loop written inside the lambda (`*InLambda`, the form of the previous section) / `ReadLoop`, same `Workers`, separated in
-  both runs: Workers=1 `Versioned` 1.23x / 1.23x, `Replaced` 1.25x / 1.26x; Workers=4 `Versioned` 1.65x / 1.53x,
+  both runs: Workers=1 `Versioned` 1.22x / 1.23x, `Replaced` 1.25x / 1.26x; Workers=4 `Versioned` 1.65x / 1.53x,
   `Replaced` 1.29x / 1.37x
 - The lambda form repeats the previous section: Workers=4 / Workers=1 `VersionedReadInLambda` 1.46x / 1.37x,
   `ReplacedReadInLambda` 1.12x / 1.15x
@@ -141,6 +141,8 @@ LaunchCount=2  WarmupCount=10
 - Verdict: **pinned to four Zen 5 cores, the version number is 1.35x slower with four readers; replacement is
   1.07-1.10x** - `SnapshotReadContendedBenchmark` now runs 1,000,000 reads per worker with `Workers` 1 and 4, so both
   counts use the same `Parallel.For` harness
+- Superseded for four readers by the section above: with `Workers` 4 the JIT inlined the loop in the lambda into
+  `Parallel.For`, and in its own method the version number is 1.09-1.10x
 - Four Zen 5 cores (`--affinity 85`), Workers=4 / Workers=1, two runs: `VersionedRead` 1.357x / 1.345x (1.035 → 1.404 ns,
   1.030 → 1.385 ns), `ReplacedRead` 1.100x / 1.074x (0.874 → 0.962 ns, 0.921 → 0.989 ns), `LockRead` 20.6x / 18.8x
 - Unpinned (reference; includes threads placed on the slower Zen 5c cores): `VersionedRead` 2.73x / 2.69x, `ReplacedRead`

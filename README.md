@@ -3097,8 +3097,8 @@ public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationTo
 | 16 KB | 30.6 µs / 17,193 B | 14.9 µs (0.49) / 16,488 B | 29.1 µs (0.95) / 656 B | **14.0 µs (0.46) / 80 B** |
 | 256 KB | 59.8 µs / 263,079 B | 83.2 µs (1.39x) / 262,375 B | 34.6 µs (0.58) / 656 B | **19.4 µs (0.32) / 80 B** |
 
-- `RandomAccess.Read` is level with `ReadAllBytes` up to 16 KB and the fastest at 256 KB, and allocates only 80 B at every size
-- `ReadAllBytes` keeps up to 16 KB but is slower than the async version at 256 KB (allocating the large array). **The ranking changes with size**
+- `RandomAccess.Read` is faster than `ReadAllBytes` from 1 KB, and 0.23-0.24x at 256 KB. The gap is 3-6% at 16 KB and 1-2% at 1 KB (two re-runs; the run in the table overlaps). It allocates only 80 B at every size
+- `ReadAllBytes` is only slightly behind up to 16 KB but slower than the async version at 256 KB (allocating the large array). **The ranking changes with size**
 - For small files most of the async read's time is the async round trip; pooling only reduces the allocation
 
 **AOT:** ✅ No issues
@@ -4797,15 +4797,15 @@ public void Wait()
 
 **Purpose:** Let many threads read a multi-field value that is rarely written (settings, statistics, a routing table) without taking a lock.
 
-**Effect (measured, net11 / x86-64-v4, a value of four `long`s):**
+**Effect (measured, net11 / x86-64-v4, a value of four `long`s; reads are the range of two runs pinned to four Zen 5 cores):**
 
 | Storage | Read (1 thread) | Read (4 threads) | Write |
 |---|---:|---:|---:|
-| `lock` | 9.89 ns | 164.8 ns | 10.40 ns |
-| **Version number (seqlock)** | **1.27 ns (0.13)** | **2.92 ns (0.02)** | 10.98 ns / 0 B |
-| **Replacement (immutable holder)** | **0.84 ns (0.08)** | **1.99 ns (0.01)** | 3.80 ns / 48 B |
+| `lock` | 8.99-9.02 ns | 144-154 ns | 10.40 ns |
+| **Version number (seqlock)** | **0.83 ns (0.09)** | **0.90-0.91 ns (0.006)** | 10.98 ns / 0 B |
+| **Replacement (immutable holder)** | **0.71-0.73 ns (0.08)** | **0.77 ns (0.005)** | 3.80 ns / 48 B |
 
-- With four reading threads `lock` gets 17x slower than with one; the version number and replacement barely change
+- With four reading threads `lock` gets 16-17x slower than with one; the version number and replacement only 1.05-1.10x
 - **How to choose: replacement when writes are rare; the version number when a write must not allocate** (its writes cost about the same as `lock`)
 
 **AOT:** ✅ No issues

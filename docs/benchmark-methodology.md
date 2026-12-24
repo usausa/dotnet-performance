@@ -157,6 +157,10 @@ The far call form costs nothing measurable inside heavy library paths (ArrayPool
 
 A test that takes the difference of `GC.GetAllocatedBytesForCurrentThread()` counts the box in the first calls (Tier0) under the default settings and reads 0 B after promotion (a struct held as `IDisposable`: 24 → 0 B; the enumerator of an array held as `IEnumerable<int>`: 32 → 0 B). Put `<TieredCompilation>false</TieredCompilation>` in the test project and the number is the same every time. Removals that rely on PGO (that enumerator) do not happen then and stay at 32 B, so test only code that is 0 B without PGO.
 
+### 14. Writing a loop compared across thread counts inside the `Parallel.For` lambda
+
+The JIT may inline a loop in the lambda into an internal method of `Parallel.For`. In CON-06 it did so only with four threads, and the version-number read looked 1.35-1.46x slower than with one (1.09-1.10x with the loop in a `[MethodImpl(MethodImplOptions.NoInlining)]` method). In the lambda the captured variable was also re-read on every iteration, and even one thread came out 1.22-1.26x slower. Write the measured loop in a `NoInlining` method and pass the value as a parameter.
+
 ## ⚖️ Decision criteria
 
 - Evaluate on **three axes: speed, allocation, and code size**. An improvement on one axis alone is weak justification for adoption

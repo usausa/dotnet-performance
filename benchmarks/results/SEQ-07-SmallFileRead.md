@@ -7,7 +7,7 @@
 - `PooledRandomAccess` / `ReadAllBytes`, second / third run: 1 KB 0.98x / 0.99x (13.36 ± 0.10 vs 13.61 ± 0.05 µs,
   13.27 ± 0.03 vs 13.36 ± 0.04 µs), 16 KB 0.96x / 0.97x (13.50 vs 14.04 µs, 13.47 vs 13.95 µs), 256 KB 0.24x / 0.24x
 - The 2026-12-23 run overlapped at 1 KB (14.06 vs 13.84 µs)
-- A run between the two was discarded: from the second launch of `ReadAllBytes` at 1 KB every launch was about 1.55x
+- A run between the two was discarded: from the second launch of `ReadAllBytes` at 1 KB every launch was 1.45-1.60x
   slower (`PooledRandomAccess` at 16 KB 13.5 → 21.0 µs, `ReadAllBytes` at 256 KB 78 → 114 µs); 16 KB was 0.94x and
   1 KB 1.28x there
 - Only the two methods were run, so the tables have no `Ratio`
@@ -87,9 +87,9 @@ LaunchCount=2  WarmupCount=10
 
 ## Small file reads (2026-12-23, HX 370)
 
-- Verdict: **adopted** - pool + `RandomAccess.Read` is the fastest at 256 KB and level with `ReadAllBytes` up to 16 KB (0.49x / 0.46x / 0.32x of
-  `ReadAllBytesAsync`) and allocates 80 B
-- `ReadAllBytes` matches it up to 16 KB (overlapping at 1 KB) but is 1.39x of `ReadAllBytesAsync` at 256 KB
+- Verdict: **adopted** - pool + `RandomAccess.Read` is the fastest at 16 and 256 KB and overlaps `ReadAllBytes` at 1 KB
+  (0.49x / 0.46x / 0.32x of `ReadAllBytesAsync`) and allocates 80 B
+- `ReadAllBytes` is 1.06x of it at 16 KB but 1.39x of `ReadAllBytesAsync` at 256 KB
 - Pool + async `FileStream` overlaps `ReadAllBytesAsync` at 1 and 16 KB and is 0.58x at 256 KB, with 656 B
 - The file is written once to the temp folder in setup, so reads come from the OS cache
 
