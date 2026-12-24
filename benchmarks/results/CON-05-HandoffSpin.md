@@ -1,5 +1,73 @@
 # CON-05: Spinning briefly before a handoff
 
+## Which cores the two threads run on (2026-12-24, HX 370)
+
+- Verdict: **the round trip changes several-fold with the cores the two threads land on** - every kind varies 2.5-4.4x
+  between the four pinnings at a 0 µs reply
+- Fastest on the two hardware threads of one Zen 5 core (smt), slowest across a Zen 5 and a Zen 5c core (mixed):
+  `ManualResetEventSlim` default 0.125 → 0.512 µs, `SemaphoreSlim` 0.200 → 0.847 µs, `AutoResetEvent` 3.71 (zen5) →
+  11.9 µs (mixed)
+- The kernel waits are fastest on two Zen 5 cores (3.7-3.8 µs) rather than on one core (6.1-6.4 µs)
+- The unpinned values of 2026-12-23 (0.13-0.18 µs for the default spin, 0.25-0.27 µs for `SemaphoreSlim`) lie between
+  smt and zen5
+- 2 passes x 3 launches per pinning; masks from `GetLogicalProcessorInformation`: smt 3, zen5 5, zen5c 1280, mixed 257.
+  .NET SDK 11.0.101 / runtime 11.0.1
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.28 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000000000011  Runtime=.NET 11.0  
+IterationCount=5  IterationTime=150ms  LaunchCount=3  
+WarmupCount=4  
+
+```
+
+Median of the launch medians (min-max), µs:
+
+| Kind | smt (one Zen 5 core, 2 threads) | zen5 (2 Zen 5 cores) | zen5c (2 Zen 5c cores) | mixed (Zen 5 + Zen 5c) | Max / min |
+|---|---:|---:|---:|---:|---:|
+| KernelEvent | 6.139 (5.462-6.317) | 3.713 (3.665-3.772) | 6.332 (5.725-7.802) | 11.932 (4.068-14.900) | 3.21x |
+| Semaphore | 0.200 (0.187-0.210) | 0.326 (0.319-0.337) | 0.485 (0.451-0.527) | 0.847 (0.735-1.001) | 4.23x |
+| SlimNoSpin | 6.364 (6.169-6.601) | 3.838 (3.804-4.005) | 9.346 (5.899-9.919) | 12.742 (7.287-14.938) | 3.32x |
+| SlimDefault | 0.125 (0.122-0.128) | 0.218 (0.198-0.237) | 0.298 (0.282-0.323) | 0.512 (0.466-0.647) | 4.10x |
+| SlimLongSpin | 0.125 (0.121-0.132) | 0.212 (0.180-0.214) | 0.284 (0.271-0.329) | 0.554 (0.484-0.673) | 4.44x |
+| BurstSpin | 0.280 (0.252-0.336) | 0.290 (0.242-0.296) | 0.368 (0.343-0.394) | 0.692 (0.463-0.751) | 2.47x |
+
+Per-launch medians (µs):
+
+| Method | Pinning | Pass 1 | Pass 2 |
+|---|---|---|---|
+| KernelEvent | smt | 6.205 6.246 6.317 | 6.073 6.065 5.462 |
+| Semaphore | smt | 0.187 0.205 0.210 | 0.196 0.194 0.204 |
+| SlimNoSpin | smt | 6.496 6.601 6.459 | 6.218 6.269 6.169 |
+| SlimDefault | smt | 0.124 0.124 0.122 | 0.128 0.127 0.126 |
+| SlimLongSpin | smt | 0.129 0.124 0.126 | 0.124 0.121 0.132 |
+| BurstSpin | smt | 0.315 0.280 0.252 | 0.336 0.262 0.280 |
+| KernelEvent | zen5 | 3.713 3.772 3.665 | 3.714 3.704 3.754 |
+| Semaphore | zen5 | 0.327 0.337 0.324 | 0.319 0.332 0.323 |
+| SlimNoSpin | zen5 | 3.825 3.958 4.005 | 3.833 3.842 3.804 |
+| SlimDefault | zen5 | 0.216 0.220 0.202 | 0.227 0.237 0.198 |
+| SlimLongSpin | zen5 | 0.180 0.211 0.214 | 0.214 0.214 0.192 |
+| BurstSpin | zen5 | 0.287 0.296 0.288 | 0.293 0.242 0.293 |
+| KernelEvent | zen5c | 5.819 6.483 7.593 | 5.725 6.181 7.802 |
+| Semaphore | zen5c | 0.527 0.474 0.507 | 0.451 0.489 0.482 |
+| SlimNoSpin | zen5c | 9.567 9.541 9.103 | 9.919 9.152 5.899 |
+| SlimDefault | zen5c | 0.282 0.319 0.295 | 0.298 0.299 0.323 |
+| SlimLongSpin | zen5c | 0.293 0.286 0.274 | 0.329 0.271 0.282 |
+| BurstSpin | zen5c | 0.390 0.343 0.394 | 0.389 0.343 0.347 |
+| KernelEvent | mixed | 12.819 4.068 11.045 | 14.900 9.960 14.665 |
+| Semaphore | mixed | 0.838 1.001 0.866 | 0.855 0.796 0.735 |
+| SlimNoSpin | mixed | 14.938 12.653 12.831 | 7.287 14.172 7.335 |
+| SlimDefault | mixed | 0.519 0.466 0.647 | 0.470 0.539 0.506 |
+| SlimLongSpin | mixed | 0.594 0.546 0.563 | 0.514 0.673 0.484 |
+| BurstSpin | mixed | 0.713 0.463 0.751 | 0.670 0.730 0.544 |
+
 ## Handoff spin (2026-12-23, HX 370)
 
 - Verdict: **adopted** - for replies of a few µs, every spin-then-sleep form is 0.22-0.23x of `AutoResetEvent`; for

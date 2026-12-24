@@ -1,5 +1,98 @@
 # BIT-01 / COL-04: SampledNameTable
 
+## Multiply-shift index on net10 and net11 (2026-12-24, HX 370)
+
+- Verdict: **unchanged** - with the multiply-shift index `SampledHashTable` stays faster than `Dictionary` at 4 / 16 / 32
+  names for string and span keys on both runtimes
+- String keys, `SampledHashTable` / `DictionaryLookup`: net11 0.64x / 0.60x / 0.72x (the 2026-12-23 run: 0.64x / 0.62x /
+  0.69x), net10 0.65x / 0.63x / 0.76x. Code 748-763 B on net11, 773-785 B on net10
+- Span keys, `SampledHashTable` / `DictionaryAlternateLookup`: net11 0.62x / 0.58x / 0.66x, net10 0.62x / 0.59x / 0.71x.
+  Code 759-770 B on net11, 787-796 B on net10
+- `FrozenAlternateLookup` is slower than the dictionary at 4 names (1.04x net11, 1.09x net10) and faster from 16 (0.86-0.90x)
+- .NET SDK 11.0.101 / runtimes 10.0.16 and 11.0.1
+
+### SampledNameTableBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method           | Job                 | Runtime   | Columns | Mean      | Error     | StdDev    | Median    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|----------------- |-------------------- |---------- |-------- |----------:|----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|----------:|------------:|
+| **DictionaryLookup** | **.NET 10.0**           | **.NET 10.0** | **4**       |  **20.39 ns** |  **0.299 ns** |  **0.419 ns** |  **20.38 ns** |  **19.97 ns** |  **21.44 ns** |  **21.00 ns** |  **1.00** |    **0.00** |   **1,192 B** |         **-** |          **NA** |
+| LinearScan       | .NET 10.0           | .NET 10.0 | 4       |  12.92 ns |  0.417 ns |  0.611 ns |  13.27 ns |  12.23 ns |  13.69 ns |  13.62 ns |  0.63 |    0.03 |     641 B |         - |          NA |
+| SampledHashTable | .NET 10.0           | .NET 10.0 | 4       |  13.30 ns |  0.141 ns |  0.202 ns |  13.30 ns |  13.03 ns |  13.53 ns |  13.52 ns |  0.65 |    0.02 |     774 B |         - |          NA |
+|                  |                     |           |         |           |           |           |           |           |           |           |       |         |           |           |             |
+| DictionaryLookup | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  19.58 ns |  0.050 ns |  0.071 ns |  19.57 ns |  19.45 ns |  19.76 ns |  19.66 ns |  1.00 |    0.00 |   1,150 B |         - |          NA |
+| LinearScan       | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  12.24 ns |  0.148 ns |  0.202 ns |  12.24 ns |  11.99 ns |  12.79 ns |  12.50 ns |  0.63 |    0.01 |     637 B |         - |          NA |
+| SampledHashTable | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  12.56 ns |  0.036 ns |  0.048 ns |  12.56 ns |  12.49 ns |  12.66 ns |  12.62 ns |  0.64 |    0.00 |     748 B |         - |          NA |
+|                  |                     |           |         |           |           |           |           |           |           |           |       |         |           |           |             |
+| **DictionaryLookup** | **.NET 10.0**           | **.NET 10.0** | **16**      |  **76.74 ns** |  **0.243 ns** |  **0.333 ns** |  **76.72 ns** |  **76.30 ns** |  **77.64 ns** |  **77.21 ns** |  **1.00** |    **0.00** |   **1,194 B** |         **-** |          **NA** |
+| LinearScan       | .NET 10.0           | .NET 10.0 | 16      | 129.73 ns |  0.566 ns |  0.829 ns | 129.86 ns | 128.11 ns | 131.71 ns | 130.48 ns |  1.69 |    0.01 |     641 B |         - |          NA |
+| SampledHashTable | .NET 10.0           | .NET 10.0 | 16      |  48.40 ns |  0.106 ns |  0.144 ns |  48.41 ns |  48.19 ns |  48.89 ns |  48.53 ns |  0.63 |    0.00 |     773 B |         - |          NA |
+|                  |                     |           |         |           |           |           |           |           |           |           |       |         |           |           |             |
+| DictionaryLookup | MediumRun-.NET 11.0 | .NET 11.0 | 16      |  76.35 ns |  0.832 ns |  1.166 ns |  77.04 ns |  75.01 ns |  77.81 ns |  77.69 ns |  1.00 |    0.00 |   1,164 B |         - |          NA |
+| LinearScan       | MediumRun-.NET 11.0 | .NET 11.0 | 16      | 106.63 ns |  0.383 ns |  0.549 ns | 106.61 ns | 105.36 ns | 108.07 ns | 107.19 ns |  1.40 |    0.02 |     628 B |         - |          NA |
+| SampledHashTable | MediumRun-.NET 11.0 | .NET 11.0 | 16      |  46.10 ns |  0.113 ns |  0.170 ns |  46.10 ns |  45.83 ns |  46.38 ns |  46.32 ns |  0.60 |    0.01 |     749 B |         - |          NA |
+|                  |                     |           |         |           |           |           |           |           |           |           |       |         |           |           |             |
+| **DictionaryLookup** | **.NET 10.0**           | **.NET 10.0** | **32**      | **150.16 ns** |  **0.548 ns** |  **0.731 ns** | **150.18 ns** | **149.21 ns** | **152.67 ns** | **150.79 ns** |  **1.00** |    **0.00** |   **1,198 B** |         **-** |          **NA** |
+| LinearScan       | .NET 10.0           | .NET 10.0 | 32      | 465.46 ns |  6.531 ns |  9.366 ns | 463.79 ns | 453.93 ns | 486.07 ns | 476.78 ns |  3.10 |    0.06 |     641 B |         - |          NA |
+| SampledHashTable | .NET 10.0           | .NET 10.0 | 32      | 114.13 ns |  0.959 ns |  1.345 ns | 113.62 ns | 112.91 ns | 118.41 ns | 115.43 ns |  0.76 |    0.01 |     785 B |         - |          NA |
+|                  |                     |           |         |           |           |           |           |           |           |           |       |         |           |           |             |
+| DictionaryLookup | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 146.08 ns |  0.406 ns |  0.608 ns | 145.93 ns | 145.24 ns | 147.78 ns | 146.91 ns |  1.00 |    0.00 |   1,152 B |         - |          NA |
+| LinearScan       | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 467.09 ns | 19.301 ns | 27.681 ns | 464.22 ns | 436.02 ns | 509.65 ns | 497.83 ns |  3.20 |    0.19 |     633 B |         - |          NA |
+| SampledHashTable | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 104.65 ns |  0.226 ns |  0.332 ns | 104.64 ns | 104.20 ns | 105.42 ns | 105.10 ns |  0.72 |    0.00 |     763 B |         - |          NA |
+
+### SampledNameTableSpanKeyBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                    | Job                 | Runtime   | Columns | Mean      | Error    | StdDev   | Median    | Min       | Max       | P90       | Ratio | Code Size | Allocated | Alloc Ratio |
+|-------------------------- |-------------------- |---------- |-------- |----------:|---------:|---------:|----------:|----------:|----------:|----------:|------:|----------:|----------:|------------:|
+| **DictionaryAlternateLookup** | **.NET 10.0**           | **.NET 10.0** | **4**       |  **21.24 ns** | **0.046 ns** | **0.065 ns** |  **21.23 ns** |  **21.12 ns** |  **21.40 ns** |  **21.32 ns** |  **1.00** |   **1,482 B** |         **-** |          **NA** |
+| FrozenAlternateLookup     | .NET 10.0           | .NET 10.0 | 4       |  23.06 ns | 0.076 ns | 0.107 ns |  23.04 ns |  22.89 ns |  23.29 ns |  23.20 ns |  1.09 |   1,968 B |         - |          NA |
+| SampledHashTable          | .NET 10.0           | .NET 10.0 | 4       |  13.19 ns | 0.034 ns | 0.049 ns |  13.19 ns |  13.11 ns |  13.28 ns |  13.24 ns |  0.62 |     787 B |         - |          NA |
+|                           |                     |           |         |           |          |          |           |           |           |           |       |           |           |             |
+| DictionaryAlternateLookup | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  20.72 ns | 0.079 ns | 0.113 ns |  20.72 ns |  20.52 ns |  20.91 ns |  20.85 ns |  1.00 |   1,198 B |         - |          NA |
+| FrozenAlternateLookup     | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  21.61 ns | 0.172 ns | 0.247 ns |  21.77 ns |  21.24 ns |  21.92 ns |  21.88 ns |  1.04 |   1,136 B |         - |          NA |
+| SampledHashTable          | MediumRun-.NET 11.0 | .NET 11.0 | 4       |  12.82 ns | 0.136 ns | 0.190 ns |  12.93 ns |  12.55 ns |  13.08 ns |  13.04 ns |  0.62 |     759 B |         - |          NA |
+|                           |                     |           |         |           |          |          |           |           |           |           |       |           |           |             |
+| **DictionaryAlternateLookup** | **.NET 10.0**           | **.NET 10.0** | **16**      |  **83.22 ns** | **0.192 ns** | **0.269 ns** |  **83.24 ns** |  **82.82 ns** |  **83.95 ns** |  **83.49 ns** |  **1.00** |   **1,466 B** |         **-** |          **NA** |
+| FrozenAlternateLookup     | .NET 10.0           | .NET 10.0 | 16      |  71.73 ns | 0.345 ns | 0.506 ns |  71.45 ns |  71.10 ns |  72.61 ns |  72.32 ns |  0.86 |   2,034 B |         - |          NA |
+| SampledHashTable          | .NET 10.0           | .NET 10.0 | 16      |  48.72 ns | 0.128 ns | 0.191 ns |  48.72 ns |  48.41 ns |  49.12 ns |  48.94 ns |  0.59 |     789 B |         - |          NA |
+|                           |                     |           |         |           |          |          |           |           |           |           |       |           |           |             |
+| DictionaryAlternateLookup | MediumRun-.NET 11.0 | .NET 11.0 | 16      |  80.05 ns | 0.167 ns | 0.250 ns |  80.02 ns |  79.61 ns |  80.56 ns |  80.34 ns |  1.00 |   1,198 B |         - |          NA |
+| FrozenAlternateLookup     | MediumRun-.NET 11.0 | .NET 11.0 | 16      |  71.68 ns | 0.331 ns | 0.464 ns |  71.85 ns |  70.93 ns |  72.34 ns |  72.16 ns |  0.90 |   1,982 B |         - |          NA |
+| SampledHashTable          | MediumRun-.NET 11.0 | .NET 11.0 | 16      |  46.18 ns | 0.077 ns | 0.113 ns |  46.21 ns |  46.01 ns |  46.46 ns |  46.33 ns |  0.58 |     761 B |         - |          NA |
+|                           |                     |           |         |           |          |          |           |           |           |           |       |           |           |             |
+| **DictionaryAlternateLookup** | **.NET 10.0**           | **.NET 10.0** | **32**      | **160.60 ns** | **0.695 ns** | **1.019 ns** | **160.76 ns** | **159.12 ns** | **162.57 ns** | **161.91 ns** |  **1.00** |   **1,239 B** |         **-** |          **NA** |
+| FrozenAlternateLookup     | .NET 10.0           | .NET 10.0 | 32      | 139.49 ns | 0.424 ns | 0.594 ns | 139.35 ns | 138.53 ns | 141.00 ns | 140.19 ns |  0.87 |   2,031 B |         - |          NA |
+| SampledHashTable          | .NET 10.0           | .NET 10.0 | 32      | 113.63 ns | 0.130 ns | 0.186 ns | 113.65 ns | 113.22 ns | 113.90 ns | 113.83 ns |  0.71 |     796 B |         - |          NA |
+|                           |                     |           |         |           |          |          |           |           |           |           |       |           |           |             |
+| DictionaryAlternateLookup | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 158.72 ns | 1.563 ns | 2.241 ns | 157.42 ns | 155.85 ns | 161.72 ns | 161.31 ns |  1.00 |   1,209 B |         - |          NA |
+| FrozenAlternateLookup     | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 140.95 ns | 0.619 ns | 0.847 ns | 141.25 ns | 139.45 ns | 142.85 ns | 141.89 ns |  0.89 |   1,979 B |         - |          NA |
+| SampledHashTable          | MediumRun-.NET 11.0 | .NET 11.0 | 32      | 105.03 ns | 0.261 ns | 0.366 ns | 105.02 ns | 104.38 ns | 105.81 ns | 105.57 ns |  0.66 |     770 B |         - |          NA |
+
 ## Multiply-shift index (2026-12-23, HX 370)
 
 - Verdict: **adopted** - `SampledNameTable` now selects the bucket by multiply-shift instead of the low-bit mask. Hits are

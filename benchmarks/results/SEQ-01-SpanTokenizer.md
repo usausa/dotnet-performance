@@ -1,5 +1,34 @@
 # SEQ-01: SpanTokenizer
 
+## Line and column, second run (2026-12-24, HX 370)
+
+- Verdict: **adopted, same direction** - keeping only the offset is again faster than counting lines while reading:
+  1,301 → 1,256 ns (0.97x, disjoint; the 2026-12-23 run gave 0.96x). Code 254 → 219 B
+- Searching for the line start on every token (`OffsetOnlyWithSearch`) is 2.39x; locating once on the error is 25.6 ns
+- .NET SDK 11.0.101 / runtime 11.0.1
+
+### ErrorPositionBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 89.01 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=15  
+LaunchCount=2  WarmupCount=10  
+
+```
+| Method               | Mean        | Error    | StdDev   | Min         | Max         | P90         | Ratio | Code Size | Allocated | Alloc Ratio |
+|--------------------- |------------:|---------:|---------:|------------:|------------:|------------:|------:|----------:|----------:|------------:|
+| TrackWhileReading    | 1,300.75 ns | 3.453 ns | 4.841 ns | 1,291.10 ns | 1,310.14 ns | 1,307.40 ns |  1.00 |     254 B |         - |          NA |
+| OffsetOnly           | 1,255.84 ns | 4.173 ns | 6.116 ns | 1,246.00 ns | 1,270.54 ns | 1,263.70 ns |  0.97 |     219 B |         - |          NA |
+| OffsetOnlyWithSearch | 3,102.73 ns | 4.690 ns | 6.874 ns | 3,088.18 ns | 3,114.28 ns | 3,110.77 ns |  2.39 |   1,941 B |         - |          NA |
+| LocateOnce           |    25.64 ns | 0.039 ns | 0.053 ns |    25.54 ns |    25.75 ns |    25.71 ns |  0.02 |   1,395 B |         - |          NA |
+
 ## Line and column only on error (2026-12-23, HX 370)
 
 - Verdict: **adopted** - keep only the offset while reading and compute line and column when reporting an error

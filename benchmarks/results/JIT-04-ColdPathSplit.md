@@ -1,5 +1,42 @@
 # JIT-04: Cold-path split (isolated micro)
 
+## Split launches of the cold stackalloc (2026-12-24, HX 370)
+
+- Verdict: **the split is not the core type; code placement is a candidate (not confirmed)** - the cold method still
+  splits into two values per launch when pinned to the Zen 5 cores, and still splits with tiered PGO off
+- 5 passes x 4 launches each. `StackallocInColdMethod`: unpinned 9 launches at 0.51-0.52 ns and 11 at 0.80-0.81 ns;
+  Zen 5 only (`--affinity 255`) 7 and 13 (0.80 ns); `DOTNET_TieredPGO=0` 7 at 0.52 ns and 13 at 0.61 ns
+- `StackallocInHotMethod` does not split (2.05-2.17 ns in every group). Cold / hot: median 0.38x (unpinned and Zen 5),
+  0.29x (PGO off), z = -5.4, faster in all 5 passes
+- With PGO off the code sizes change (hot 1,691 → 1,305 B, cold 163 → 156 B) and the upper value moves from 0.80 to
+  0.61 ns, but the lower value stays at 0.52 ns
+- .NET SDK 11.0.101 / runtime 11.0.1 (the 2026-12-23 sections used 11.0.0)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 89.31 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=3  
+IterationTime=100ms  LaunchCount=4  WarmupCount=4  
+
+```
+
+Per-launch medians (ns):
+
+| Method | Group | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Pass 5 |
+|---|---|---|---|---|---|---|
+| StackallocInHotMethod | plain | 2.107 2.060 2.077 2.062 | 2.104 2.112 2.061 2.076 | 2.125 2.104 2.062 2.113 | 2.083 2.066 2.107 2.061 | 2.056 2.111 2.109 2.061 |
+| StackallocInColdMethod | plain | 0.520 0.804 0.802 0.797 | 0.805 0.514 0.514 0.799 | 0.809 0.799 0.517 0.515 | 0.518 0.514 0.513 0.801 | 0.798 0.514 0.798 0.798 |
+| StackallocInHotMethod | zen5 | 2.067 2.082 2.088 2.074 | 2.121 2.107 2.050 2.133 | 2.159 2.060 2.059 2.058 | 2.064 2.169 2.087 2.091 | 2.067 2.068 2.084 2.085 |
+| StackallocInColdMethod | zen5 | 0.799 0.803 0.518 0.800 | 0.518 0.802 0.800 0.799 | 0.800 0.800 0.801 0.799 | 0.515 0.802 0.517 0.801 | 0.527 0.801 0.515 0.523 |
+| StackallocInHotMethod | nopgo | 2.094 2.104 2.054 2.072 | 2.076 2.124 2.072 2.102 | 2.083 2.085 2.121 2.069 | 2.108 2.114 2.088 2.120 | 2.079 2.052 2.060 2.087 |
+| StackallocInColdMethod | nopgo | 0.522 0.612 0.611 0.516 | 0.609 0.519 0.609 0.608 | 0.611 0.522 0.610 0.608 | 0.611 0.518 0.614 0.612 | 0.528 0.610 0.520 0.608 |
+
 ## Rarely taken stackalloc (2026-12-23, HX 370)
 
 - Verdict: **adopted** - move a `stackalloc` that only a rare branch needs into a separate method

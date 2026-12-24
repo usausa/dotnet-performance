@@ -1,5 +1,96 @@
 # MEM-04: Struct argument passing (by value vs in)
 
+## Split launches of the readonly call (2026-12-24, HX 370)
+
+- Verdict: **the 4 ns launches of `ReadonlyCall64` can be attributed to the instruction that writes the 64-byte copy in
+  one go** - with `DOTNET_EnableAVX512=0` (x86-64-v3) the method grows from 117 to 118 B and none of 20 launches lands at
+  4 ns
+- 5 passes x 4 launches each; `ReadonlyCall64` launches at 1.6 / 1.9 / 4 ns (below 1.75, 1.75-2.1, above 4.1 ns):
+  unpinned 10 / 8 / 2, Zen 5 only 10 / 5 / 5, PGO off 6 / 6 / 8, AVX-512 off 9 / 11 / 0
+- The 1.6 / 1.9 ns split is not specific to `readonly`: `MutableCall64` (unpinned 11 / 9) and `ReadonlyAsRefCall64`
+  (10 / 10) split the same way and never reach 4 ns
+- `ReadonlyCall16` against `MutableCall16`: unpinned median 0.92x, z = 0.1, slower in 2 of 5 passes; Zen 5 only 0.86x,
+  z = -0.8, slower in 1 of 5. **No difference** (|z| < 3.3 and the passes disagree). Code 87 → 97 B
+- With PGO off `ReadonlyCall64` / `MutableCall64` is 1.23x, z = 3.8, slower in all 5 passes (8 of its 20 launches at
+  4 ns)
+- .NET SDK 11.0.101 / runtime 11.0.1. The environment header below is the AVX-512-off job (the job line reads
+  x86-64-v3); the other groups read x86-64-v4
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 89.35 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v3
+
+Job=MediumRun-.NET 11.0  EnvironmentVariables=DOTNET_EnableAVX512=0  Runtime=.NET 11.0  
+IterationCount=3  IterationTime=100ms  LaunchCount=4  
+WarmupCount=4  
+
+```
+
+Per-launch medians (ns):
+
+| Method | Group | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Pass 5 |
+|---|---|---|---|---|---|---|
+| MutableCall16 | plain | 2.076 1.945 1.649 1.940 | 1.628 1.630 1.632 1.936 | 1.938 1.887 1.965 1.675 | 1.804 1.625 1.944 1.798 | 1.910 1.671 1.628 1.621 |
+| ReadonlyCall16 | plain | 1.647 1.670 1.748 1.982 | 1.656 2.056 1.983 1.659 | 1.628 1.627 1.625 1.632 | 1.646 2.002 2.011 2.028 | 1.642 1.638 1.636 2.027 |
+| MutableCall64 | plain | 1.798 2.058 1.857 1.632 | 1.619 1.622 1.878 1.615 | 1.765 1.739 1.626 1.726 | 1.873 1.727 1.644 1.774 | 1.630 1.866 1.844 1.628 |
+| ReadonlyCall64 | plain | 1.661 1.650 1.683 2.015 | 4.154 1.639 1.634 1.819 | 1.965 4.209 1.964 1.641 | 1.948 1.653 1.653 1.633 | 1.905 1.756 1.643 1.969 |
+| ReadonlyAsRefCall64 | plain | 1.832 1.717 1.840 1.872 | 1.626 1.829 1.631 1.740 | 1.723 1.913 1.891 1.872 | 1.613 1.747 1.819 1.924 | 1.667 1.876 1.653 1.636 |
+| MutableCall16 | zen5 | 1.886 1.635 2.022 1.977 | 2.012 1.890 1.984 1.623 | 1.626 1.994 1.951 1.971 | 1.623 1.930 1.998 1.884 | 1.963 1.950 1.630 1.632 |
+| ReadonlyCall16 | zen5 | 1.634 1.657 1.650 1.892 | 1.920 1.631 1.626 1.661 | 1.628 1.973 1.985 1.630 | 2.008 2.024 1.654 1.625 | 1.676 1.635 2.039 1.913 |
+| MutableCall64 | zen5 | 1.638 1.854 1.763 1.624 | 1.618 1.618 1.941 1.801 | 1.633 1.898 1.856 1.895 | 1.773 1.787 1.765 1.621 | 1.644 1.735 1.798 1.632 |
+| ReadonlyCall64 | zen5 | 4.146 1.670 1.653 1.653 | 4.154 1.977 1.640 1.900 | 1.972 1.805 1.642 4.168 | 1.657 1.644 1.647 1.913 | 4.181 4.177 1.635 1.640 |
+| ReadonlyAsRefCall64 | zen5 | 1.781 1.799 1.626 1.874 | 1.772 1.621 1.787 1.616 | 1.832 1.613 1.820 1.639 | 1.635 1.792 1.783 1.956 | 1.627 1.967 1.846 1.841 |
+| MutableCall16 | nopgo | 1.872 1.624 1.952 1.637 | 1.630 1.634 1.625 1.622 | 1.996 1.619 1.900 1.939 | 1.654 1.978 2.007 1.960 | 1.644 1.965 1.911 1.896 |
+| ReadonlyCall16 | nopgo | 1.680 1.662 1.972 2.019 | 1.950 1.946 1.951 1.653 | 1.955 1.632 1.995 2.014 | 1.658 2.019 1.961 1.823 | 1.638 1.652 1.895 1.623 |
+| MutableCall64 | nopgo | 1.967 1.925 1.635 1.984 | 1.633 1.628 1.628 1.620 | 1.893 1.643 1.626 1.809 | 1.628 1.626 1.973 1.619 | 1.879 1.950 1.619 1.614 |
+| ReadonlyCall64 | nopgo | 1.961 4.148 4.142 1.654 | 1.952 1.650 1.642 4.160 | 1.650 4.170 1.654 1.953 | 2.026 4.173 4.155 1.978 | 1.642 4.167 2.033 4.152 |
+| ReadonlyAsRefCall64 | nopgo | 1.617 1.618 2.005 1.781 | 1.623 1.632 1.869 1.616 | 1.838 1.983 1.859 1.624 | 1.621 1.949 1.631 1.618 | 1.623 1.882 1.631 1.848 |
+| MutableCall16 | noavx512 | 1.970 1.866 1.621 2.005 | 1.636 1.951 1.923 1.648 | 1.634 1.931 1.630 1.637 | 1.892 1.972 2.016 1.622 | 1.649 1.650 1.964 2.011 |
+| ReadonlyCall16 | noavx512 | 1.635 1.994 2.008 1.634 | 1.642 1.942 1.624 1.638 | 1.943 1.628 1.629 1.644 | 1.972 1.633 1.631 1.647 | 2.010 1.997 1.632 1.992 |
+| MutableCall64 | noavx512 | 1.828 1.625 1.627 1.763 | 1.781 1.621 1.634 1.870 | 1.833 1.723 1.901 1.621 | 1.921 1.618 1.762 1.617 | 1.792 1.629 1.898 1.615 |
+| ReadonlyCall64 | noavx512 | 1.744 1.634 1.780 1.652 | 1.907 1.899 1.641 1.663 | 1.836 1.923 1.821 1.638 | 1.923 1.882 1.650 1.800 | 1.642 1.647 1.798 1.993 |
+| ReadonlyAsRefCall64 | noavx512 | 1.629 1.619 1.719 1.829 | 1.703 1.844 1.913 1.836 | 1.749 1.623 1.620 1.644 | 1.619 1.810 1.784 1.625 | 1.615 1.795 1.788 1.613 |
+
+## NativeAOT, second run (2026-12-24, HX 370)
+
+- Verdict: **same direction** - on NativeAOT `ReadonlyCall64` is again slower than `MutableCall64`: 1.830 → 1.889 ns
+  (+0.06 ns, disjoint; the 2026-12-23 run gave +0.04 ns), and `ReadonlyAsRefCall64` comes back to 1.832 ns
+- `ReadonlyCall16` 1.663 ns against `MutableCall16` 1.642 ns (+0.02 ns, disjoint; +0.01 ns before)
+- The JIT job of the same run shows the 4 ns launches again (`ReadonlyCall64` 2.955 ± 0.795 ns, StdDev 39 %)
+- .NET SDK 11.0.101 / runtime 11.0.1
+
+### StrategyFieldBenchmark (JIT / NativeAOT)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 87.96 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  NativeAOT 11.0      : .NET 11.0.1, X64 NativeAOT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method              | Job                 | Runtime        | Mean     | Error     | StdDev    | Median   | Min      | Max      | P90      | Allocated |
+|-------------------- |-------------------- |--------------- |---------:|----------:|----------:|---------:|---------:|---------:|---------:|----------:|
+| MutableCall16       | MediumRun-.NET 11.0 | .NET 11.0      | 1.787 ns | 0.1061 ns | 0.1555 ns | 1.861 ns | 1.623 ns | 1.993 ns | 1.966 ns |         - |
+| ReadonlyCall16      | MediumRun-.NET 11.0 | .NET 11.0      | 1.642 ns | 0.0120 ns | 0.0160 ns | 1.652 ns | 1.620 ns | 1.661 ns | 1.659 ns |         - |
+| MutableCall64       | MediumRun-.NET 11.0 | .NET 11.0      | 1.622 ns | 0.0048 ns | 0.0072 ns | 1.620 ns | 1.613 ns | 1.637 ns | 1.633 ns |         - |
+| ReadonlyCall64      | MediumRun-.NET 11.0 | .NET 11.0      | 2.955 ns | 0.7954 ns | 1.1407 ns | 1.969 ns | 1.854 ns | 4.202 ns | 4.165 ns |         - |
+| ReadonlyAsRefCall64 | MediumRun-.NET 11.0 | .NET 11.0      | 1.847 ns | 0.0183 ns | 0.0274 ns | 1.856 ns | 1.781 ns | 1.898 ns | 1.871 ns |         - |
+| MutableCall16       | NativeAOT 11.0      | NativeAOT 11.0 | 1.642 ns | 0.0054 ns | 0.0079 ns | 1.641 ns | 1.633 ns | 1.664 ns | 1.649 ns |         - |
+| ReadonlyCall16      | NativeAOT 11.0      | NativeAOT 11.0 | 1.663 ns | 0.0044 ns | 0.0067 ns | 1.663 ns | 1.652 ns | 1.677 ns | 1.672 ns |         - |
+| MutableCall64       | NativeAOT 11.0      | NativeAOT 11.0 | 1.830 ns | 0.0026 ns | 0.0036 ns | 1.831 ns | 1.824 ns | 1.838 ns | 1.834 ns |         - |
+| ReadonlyCall64      | NativeAOT 11.0      | NativeAOT 11.0 | 1.889 ns | 0.0151 ns | 0.0196 ns | 1.891 ns | 1.867 ns | 1.911 ns | 1.910 ns |         - |
+| ReadonlyAsRefCall64 | NativeAOT 11.0      | NativeAOT 11.0 | 1.832 ns | 0.0070 ns | 0.0096 ns | 1.831 ns | 1.822 ns | 1.869 ns | 1.837 ns |         - |
 ## Type-argument struct in a readonly field (2026-12-23, HX 370)
 
 - Verdict: **adopted for 64-byte structs** - a non-inlined call on a type-argument struct held in a `readonly` field takes

@@ -92,7 +92,7 @@ public class SnapshotReadBenchmark
 [MediumRunJob(RuntimeMoniker.Net11_0)]
 public class SnapshotReadContendedBenchmark
 {
-    private const int Iterations = 50_000;
+    private const int Iterations = 1_000_000;
 
     private Action<int> lockWorker = default!;
 
@@ -102,7 +102,7 @@ public class SnapshotReadContendedBenchmark
 
     private long observed;
 
-    [Params(4)]
+    [Params(1, 4)]
     public int Workers { get; set; }
 
     [GlobalSetup]

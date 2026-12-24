@@ -1,5 +1,35 @@
 # COL-09: Top N with a fixed-size heap
 
+## Launches of the bounded heap (2026-12-24, HX 370)
+
+- Verdict: **no launch near 300 µs in 20** - every launch of `BoundedHeap` at 100,000 / 10 / Shuffled stayed on the
+  fast side (69.6-88.4 µs, median 77.6 µs); the 300 µs launch of the first run was a single launch
+- `BoundedHeap` 79.32 ± 2.12 µs, `BoundedPriorityQueue` 90.92 ± 1.42 µs (86.0-100.9 µs per launch); heap / queue
+  median 0.85x, z = -4.9
+- The launch medians spread between about 70 and 88 µs, lower than the 86.3 ± 2.4 µs of the 2026-12-22 re-run
+- 20 launches x 5 iterations of 200 ms. .NET SDK 11.0.101 / runtime 11.0.1
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 89.08 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Runtime=.NET 11.0  IterationCount=5  
+IterationTime=200ms  LaunchCount=20  WarmupCount=10  
+
+```
+
+Per-launch medians (µs):
+
+| Method | L1 | L2 | L3 | L4 | L5 | L6 | L7 | L8 | L9 | L10 | L11 | L12 | L13 | L14 | L15 | L16 | L17 | L18 | L19 | L20 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| BoundedPriorityQueue | 98.5 | 86.9 | 88.1 | 92.8 | 93.7 | 100.9 | 86.4 | 91.8 | 86.3 | 92.0 | 92.6 | 92.8 | 86.6 | 93.2 | 86.0 | 86.1 | 92.2 | 86.9 | 91.9 | 90.6 |
+| BoundedHeap | 78.9 | 71.2 | 75.3 | 86.7 | 85.0 | 71.3 | 77.8 | 85.0 | 77.4 | 85.5 | 77.9 | 70.2 | 83.4 | 76.6 | 87.7 | 77.2 | 88.4 | 77.4 | 69.6 | 85.7 |
+
 ## Bounded heaps (2026-12-22, HX 370)
 
 - Verdict: **adopted with a condition** - a min-heap of N items beats `OrderByDescending(...).Take(n)` on shuffled input

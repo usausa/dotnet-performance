@@ -1,5 +1,162 @@
 # TXT-10: Aggregating known-string matching into a switch
 
+## SampledTable with the multiply-shift index (2026-12-24, HX 370)
+
+- Verdict: **unchanged** - the runtime table (`SampledTable`, now indexed by multiply-shift) still loses to the
+  compiler-generated switch at every size; it matches or beats the Equals chain only at 16 keys
+- 16 keys (`StringSwitchBenchmark`, baseline Equals chain): hit 3.218 ns (1.04x) on net10, 3.071 ns (0.98x, overlapping
+  the chain) on net11; miss 3.050 ns (0.57x) and 2.807 ns (0.53x). The string switch is 0.57-0.58x hit / 0.33-0.36x miss
+- 16 long keys (baseline hand-written sampling switch): hit 2.00x / 1.97x, miss 1.87x / 1.92x (net10 / net11)
+- 64 keys (baseline sampling switch): hit 1.34x / 1.28x, miss 1.48x / 1.28x
+- 128 keys (baseline sampling switch): hit 1.16x / 1.29x, miss 1.20x / 1.35x; the span switch is 1.38x / 1.54x hit and
+  3.66x / 4.43x miss
+- `SampledTable` code is 750-823 B in every table; the switches grow to 9.4-12.0 KB at 128 keys
+- .NET SDK 11.0.101 / runtimes 10.0.16 and 11.0.1
+
+### StringSwitchBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method           | Job                 | Runtime   | Probe | Mean     | Error     | StdDev    | Median   | Min      | Max      | P90      | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|----------------- |-------------------- |---------- |------ |---------:|----------:|----------:|---------:|---------:|---------:|---------:|------:|--------:|----------:|----------:|------------:|
+| **EqualsChain**      | **.NET 10.0**           | **.NET 10.0** | **Hit**   | **3.090 ns** | **0.0204 ns** | **0.0300 ns** | **3.071 ns** | **3.044 ns** | **3.143 ns** | **3.130 ns** |  **1.00** |    **0.00** |   **1,146 B** |         **-** |          **NA** |
+| SpanEqualsChain  | .NET 10.0           | .NET 10.0 | Hit   | 2.697 ns | 0.0146 ns | 0.0210 ns | 2.696 ns | 2.659 ns | 2.733 ns | 2.722 ns |  0.87 |    0.01 |   1,154 B |         - |          NA |
+| StringSwitch     | .NET 10.0           | .NET 10.0 | Hit   | 1.762 ns | 0.0102 ns | 0.0146 ns | 1.760 ns | 1.735 ns | 1.785 ns | 1.779 ns |  0.57 |    0.01 |   1,158 B |         - |          NA |
+| SpanSwitch       | .NET 10.0           | .NET 10.0 | Hit   | 1.911 ns | 0.0082 ns | 0.0114 ns | 1.909 ns | 1.891 ns | 1.935 ns | 1.927 ns |  0.62 |    0.01 |   1,171 B |         - |          NA |
+| DictionaryLookup | .NET 10.0           | .NET 10.0 | Hit   | 4.642 ns | 0.0257 ns | 0.0369 ns | 4.638 ns | 4.590 ns | 4.729 ns | 4.687 ns |  1.50 |    0.02 |   1,223 B |         - |          NA |
+| SampledTable     | .NET 10.0           | .NET 10.0 | Hit   | 3.218 ns | 0.0063 ns | 0.0090 ns | 3.218 ns | 3.199 ns | 3.236 ns | 3.226 ns |  1.04 |    0.01 |     818 B |         - |          NA |
+|                  |                     |           |       |          |           |           |          |          |          |          |       |         |           |           |             |
+| EqualsChain      | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 3.132 ns | 0.0665 ns | 0.0974 ns | 3.198 ns | 3.021 ns | 3.266 ns | 3.240 ns |  1.00 |    0.00 |   1,146 B |         - |          NA |
+| SpanEqualsChain  | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 1.622 ns | 0.0356 ns | 0.0534 ns | 1.622 ns | 1.556 ns | 1.695 ns | 1.685 ns |  0.52 |    0.02 |     885 B |         - |          NA |
+| StringSwitch     | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 1.817 ns | 0.0598 ns | 0.0858 ns | 1.754 ns | 1.722 ns | 1.915 ns | 1.910 ns |  0.58 |    0.03 |   1,158 B |         - |          NA |
+| SpanSwitch       | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 1.934 ns | 0.0103 ns | 0.0148 ns | 1.934 ns | 1.910 ns | 1.962 ns | 1.956 ns |  0.62 |    0.02 |     912 B |         - |          NA |
+| DictionaryLookup | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 4.474 ns | 0.0104 ns | 0.0150 ns | 4.477 ns | 4.449 ns | 4.508 ns | 4.492 ns |  1.43 |    0.04 |   1,160 B |         - |          NA |
+| SampledTable     | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 3.071 ns | 0.0708 ns | 0.1037 ns | 3.021 ns | 2.995 ns | 3.431 ns | 3.215 ns |  0.98 |    0.04 |     762 B |         - |          NA |
+|                  |                     |           |       |          |           |           |          |          |          |          |       |         |           |           |             |
+| **EqualsChain**      | **.NET 10.0**           | **.NET 10.0** | **Miss**  | **5.312 ns** | **0.0104 ns** | **0.0153 ns** | **5.311 ns** | **5.290 ns** | **5.347 ns** | **5.334 ns** |  **1.00** |    **0.00** |   **1,146 B** |         **-** |          **NA** |
+| SpanEqualsChain  | .NET 10.0           | .NET 10.0 | Miss  | 4.737 ns | 0.0081 ns | 0.0117 ns | 4.737 ns | 4.717 ns | 4.758 ns | 4.750 ns |  0.89 |    0.00 |   1,178 B |         - |          NA |
+| StringSwitch     | .NET 10.0           | .NET 10.0 | Miss  | 1.750 ns | 0.0058 ns | 0.0086 ns | 1.748 ns | 1.730 ns | 1.770 ns | 1.761 ns |  0.33 |    0.00 |   1,164 B |         - |          NA |
+| SpanSwitch       | .NET 10.0           | .NET 10.0 | Miss  | 1.924 ns | 0.0084 ns | 0.0126 ns | 1.923 ns | 1.902 ns | 1.951 ns | 1.942 ns |  0.36 |    0.00 |   1,177 B |         - |          NA |
+| DictionaryLookup | .NET 10.0           | .NET 10.0 | Miss  | 2.927 ns | 0.0079 ns | 0.0109 ns | 2.926 ns | 2.911 ns | 2.964 ns | 2.938 ns |  0.55 |    0.00 |     519 B |         - |          NA |
+| SampledTable     | .NET 10.0           | .NET 10.0 | Miss  | 3.050 ns | 0.0283 ns | 0.0406 ns | 3.021 ns | 3.001 ns | 3.110 ns | 3.098 ns |  0.57 |    0.01 |     795 B |         - |          NA |
+|                  |                     |           |       |          |           |           |          |          |          |          |       |         |           |           |             |
+| EqualsChain      | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 5.321 ns | 0.0133 ns | 0.0190 ns | 5.321 ns | 5.293 ns | 5.362 ns | 5.351 ns |  1.00 |    0.00 |   1,146 B |         - |          NA |
+| SpanEqualsChain  | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.056 ns | 0.0103 ns | 0.0148 ns | 2.056 ns | 2.028 ns | 2.082 ns | 2.075 ns |  0.39 |    0.00 |     865 B |         - |          NA |
+| StringSwitch     | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 1.901 ns | 0.0042 ns | 0.0059 ns | 1.902 ns | 1.889 ns | 1.909 ns | 1.908 ns |  0.36 |    0.00 |   1,164 B |         - |          NA |
+| SpanSwitch       | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 1.922 ns | 0.0064 ns | 0.0094 ns | 1.920 ns | 1.904 ns | 1.944 ns | 1.933 ns |  0.36 |    0.00 |     943 B |         - |          NA |
+| DictionaryLookup | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.802 ns | 0.0070 ns | 0.0098 ns | 2.802 ns | 2.785 ns | 2.822 ns | 2.812 ns |  0.53 |    0.00 |     464 B |         - |          NA |
+| SampledTable     | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.807 ns | 0.0065 ns | 0.0095 ns | 2.805 ns | 2.795 ns | 2.839 ns | 2.817 ns |  0.53 |    0.00 |     753 B |         - |          NA |
+
+### StringSwitchLongKeyBenchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Job                 | Runtime   | Probe | Mean     | Error     | StdDev    | Min      | Max      | P90      | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|-------------- |-------------------- |---------- |------ |---------:|----------:|----------:|---------:|---------:|---------:|------:|--------:|----------:|----------:|------------:|
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Hit**   | **1.842 ns** | **0.0113 ns** | **0.0169 ns** | **1.816 ns** | **1.868 ns** | **1.863 ns** |  **1.00** |    **0.00** |   **2,022 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Hit   | 2.018 ns | 0.0079 ns | 0.0113 ns | 1.994 ns | 2.042 ns | 2.029 ns |  1.10 |    0.01 |   1,651 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Hit   | 3.677 ns | 0.0091 ns | 0.0127 ns | 3.659 ns | 3.714 ns | 3.691 ns |  2.00 |    0.02 |     801 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 1.777 ns | 0.0248 ns | 0.0355 ns | 1.716 ns | 1.851 ns | 1.822 ns |  1.00 |    0.00 |   1,757 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 1.972 ns | 0.0068 ns | 0.0097 ns | 1.958 ns | 1.997 ns | 1.985 ns |  1.11 |    0.02 |   1,411 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 3.494 ns | 0.0080 ns | 0.0117 ns | 3.474 ns | 3.521 ns | 3.511 ns |  1.97 |    0.04 |     766 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Miss**  | **1.850 ns** | **0.0096 ns** | **0.0134 ns** | **1.831 ns** | **1.878 ns** | **1.868 ns** |  **1.00** |    **0.00** |   **2,032 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Miss  | 2.017 ns | 0.0108 ns | 0.0158 ns | 1.985 ns | 2.045 ns | 2.034 ns |  1.09 |    0.01 |   1,640 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Miss  | 3.457 ns | 0.0084 ns | 0.0124 ns | 3.436 ns | 3.485 ns | 3.473 ns |  1.87 |    0.01 |     792 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 1.689 ns | 0.0042 ns | 0.0060 ns | 1.678 ns | 1.699 ns | 1.698 ns |  1.00 |    0.00 |   1,842 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 1.986 ns | 0.0108 ns | 0.0158 ns | 1.964 ns | 2.041 ns | 2.004 ns |  1.18 |    0.01 |   1,478 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 3.244 ns | 0.0156 ns | 0.0224 ns | 3.212 ns | 3.276 ns | 3.270 ns |  1.92 |    0.01 |     761 B |         - |          NA |
+
+### StringSwitch64Benchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Job                 | Runtime   | Probe | Mean     | Error     | StdDev    | Min      | Max      | P90      | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|-------------- |-------------------- |---------- |------ |---------:|----------:|----------:|---------:|---------:|---------:|------:|--------:|----------:|----------:|------------:|
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Hit**   | **2.413 ns** | **0.0085 ns** | **0.0122 ns** | **2.391 ns** | **2.447 ns** | **2.425 ns** |  **1.00** |    **0.00** |   **5,821 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Hit   | 2.657 ns | 0.0174 ns | 0.0244 ns | 2.620 ns | 2.693 ns | 2.687 ns |  1.10 |    0.01 |   4,903 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Hit   | 3.238 ns | 0.0094 ns | 0.0135 ns | 3.215 ns | 3.258 ns | 3.256 ns |  1.34 |    0.01 |     820 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 2.331 ns | 0.0165 ns | 0.0247 ns | 2.294 ns | 2.382 ns | 2.373 ns |  1.00 |    0.00 |   4,764 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 2.364 ns | 0.0089 ns | 0.0133 ns | 2.336 ns | 2.387 ns | 2.379 ns |  1.01 |    0.01 |   3,257 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Hit   | 2.995 ns | 0.0039 ns | 0.0055 ns | 2.986 ns | 3.006 ns | 3.003 ns |  1.28 |    0.01 |     761 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Miss**  | **2.146 ns** | **0.0099 ns** | **0.0138 ns** | **2.120 ns** | **2.173 ns** | **2.164 ns** |  **1.00** |    **0.00** |   **5,963 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Miss  | 2.233 ns | 0.0068 ns | 0.0099 ns | 2.213 ns | 2.253 ns | 2.244 ns |  1.04 |    0.01 |   5,024 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Miss  | 3.177 ns | 0.0118 ns | 0.0162 ns | 3.157 ns | 3.227 ns | 3.203 ns |  1.48 |    0.01 |     805 B |         - |          NA |
+|               |                     |           |       |          |           |           |          |          |          |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.311 ns | 0.0200 ns | 0.0294 ns | 2.242 ns | 2.363 ns | 2.348 ns |  1.00 |    0.00 |   4,795 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.296 ns | 0.0061 ns | 0.0091 ns | 2.279 ns | 2.312 ns | 2.308 ns |  0.99 |    0.01 |   3,590 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 2.961 ns | 0.0049 ns | 0.0070 ns | 2.949 ns | 2.976 ns | 2.971 ns |  1.28 |    0.02 |     750 B |         - |          NA |
+
+### StringSwitch128Benchmark
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.6 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Job                 | Runtime   | Probe | Mean      | Error     | StdDev    | Median    | Min      | Max       | P90       | Ratio | RatioSD | Code Size | Allocated | Alloc Ratio |
+|-------------- |-------------------- |---------- |------ |----------:|----------:|----------:|----------:|---------:|----------:|----------:|------:|--------:|----------:|----------:|------------:|
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Hit**   |  **2.783 ns** | **0.0914 ns** | **0.1368 ns** |  **2.767 ns** | **2.630 ns** |  **3.000 ns** |  **2.935 ns** |  **1.00** |    **0.00** |  **11,506 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Hit   |  3.839 ns | 0.1155 ns | 0.1728 ns |  3.811 ns | 3.636 ns |  4.217 ns |  4.084 ns |  1.38 |    0.09 |  11,591 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Hit   |  3.218 ns | 0.0057 ns | 0.0082 ns |  3.219 ns | 3.197 ns |  3.231 ns |  3.226 ns |  1.16 |    0.06 |     823 B |         - |          NA |
+|               |                     |           |       |           |           |           |           |          |           |           |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Hit   |  2.399 ns | 0.0156 ns | 0.0228 ns |  2.397 ns | 2.364 ns |  2.456 ns |  2.426 ns |  1.00 |    0.00 |   9,415 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Hit   |  3.704 ns | 0.0382 ns | 0.0535 ns |  3.697 ns | 3.613 ns |  3.796 ns |  3.784 ns |  1.54 |    0.03 |   9,511 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Hit   |  3.085 ns | 0.0328 ns | 0.0449 ns |  3.059 ns | 3.034 ns |  3.140 ns |  3.135 ns |  1.29 |    0.02 |     767 B |         - |          NA |
+|               |                     |           |       |           |           |           |           |          |           |           |       |         |           |           |             |
+| **SampledSwitch** | **.NET 10.0**           | **.NET 10.0** | **Miss**  |  **2.766 ns** | **0.0254 ns** | **0.0380 ns** |  **2.766 ns** | **2.698 ns** |  **2.841 ns** |  **2.809 ns** |  **1.00** |    **0.00** |  **11,517 B** |         **-** |          **NA** |
+| SpanSwitch    | .NET 10.0           | .NET 10.0 | Miss  | 10.113 ns | 0.0590 ns | 0.0846 ns | 10.108 ns | 9.999 ns | 10.301 ns | 10.224 ns |  3.66 |    0.06 |  12,043 B |         - |          NA |
+| SampledTable  | .NET 10.0           | .NET 10.0 | Miss  |  3.316 ns | 0.0062 ns | 0.0090 ns |  3.315 ns | 3.302 ns |  3.337 ns |  3.327 ns |  1.20 |    0.02 |     812 B |         - |          NA |
+|               |                     |           |       |           |           |           |           |          |           |           |       |         |           |           |             |
+| SampledSwitch | MediumRun-.NET 11.0 | .NET 11.0 | Miss  |  2.291 ns | 0.0414 ns | 0.0593 ns |  2.288 ns | 2.216 ns |  2.376 ns |  2.361 ns |  1.00 |    0.00 |   9,478 B |         - |          NA |
+| SpanSwitch    | MediumRun-.NET 11.0 | .NET 11.0 | Miss  | 10.143 ns | 0.0721 ns | 0.0987 ns | 10.180 ns | 9.998 ns | 10.266 ns | 10.248 ns |  4.43 |    0.12 |  11,927 B |         - |          NA |
+| SampledTable  | MediumRun-.NET 11.0 | .NET 11.0 | Miss  |  3.085 ns | 0.0091 ns | 0.0128 ns |  3.083 ns | 3.068 ns |  3.112 ns |  3.104 ns |  1.35 |    0.03 |     755 B |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-19, HX 370)
 
 - Verdict: unchanged for string input - adopted with a size window. 16 keys on net11: switch 0.58x hit / 0.34x miss of the Equals chain; 128 keys still collapses (span switch 1.47x hit / 4.40x miss of the sampling switch)

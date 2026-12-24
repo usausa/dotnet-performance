@@ -1,5 +1,78 @@
 # BUF-09: Generation numbers for clearing and double-return checks
 
+## Pool leases, second and third runs (2026-12-24, HX 370)
+
+- Verdict: **the generation check costs a little, same direction as before** - `GenerationLease` is slower than
+  `PlainStructLease` by +0.09 ns on net10 and +0.23 ns on net11 in run 3 (disjoint), matching the 2026-12-22 run
+  (net10 +0.06 ns, net11 +0.23 / +0.02 ns)
+- Run 2 overlaps: net10 2.836 → 2.793 ns, net11 2.792 → 2.736 ns; its `PlainStructLease` launches on net11 sat at
+  2.784-2.785 ns against 2.648-2.672 ns in run 3
+- Against `ClassLease` both struct leases stay at 0.42-0.45x and allocate nothing; `InterlockedGenerationLease` is
+  0.97-1.01x of `ClassLease`
+- .NET SDK 11.0.101 / runtimes 10.0.16 and 11.0.1
+
+### PooledLeaseBenchmark (run 2)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.18 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                     | Job                 | Runtime   | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Gen0   | Allocated | Alloc Ratio |
+|--------------------------- |-------------------- |---------- |----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|-------:|----------:|------------:|
+| ClassLease                 | .NET 10.0           | .NET 10.0 |  6.309 ns | 0.0281 ns | 0.0412 ns |  6.251 ns |  6.429 ns |  6.360 ns |  1.00 |    0.00 |     165 B | 0.0038 |      32 B |        1.00 |
+| PlainStructLease           | .NET 10.0           | .NET 10.0 |  2.836 ns | 0.0745 ns | 0.1115 ns |  2.675 ns |  3.144 ns |  2.983 ns |  0.45 |    0.02 |     131 B |      - |         - |        0.00 |
+| GenerationLease            | .NET 10.0           | .NET 10.0 |  2.793 ns | 0.0662 ns | 0.0992 ns |  2.674 ns |  3.040 ns |  2.952 ns |  0.44 |    0.02 |     156 B |      - |         - |        0.00 |
+| InterlockedGenerationLease | .NET 10.0           | .NET 10.0 |  6.361 ns | 0.0524 ns | 0.0751 ns |  6.273 ns |  6.536 ns |  6.452 ns |  1.01 |    0.01 |     169 B |      - |         - |        0.00 |
+| ClassLeaseAsync            | .NET 10.0           | .NET 10.0 | 12.538 ns | 0.1245 ns | 0.1864 ns | 12.230 ns | 12.891 ns | 12.779 ns |  1.99 |    0.03 |   2,398 B | 0.0124 |     104 B |        3.25 |
+| GenerationLeaseAsync       | .NET 10.0           | .NET 10.0 | 12.920 ns | 0.1558 ns | 0.2332 ns | 12.605 ns | 13.280 ns | 13.215 ns |  2.05 |    0.04 |   2,358 B | 0.0086 |      72 B |        2.25 |
+|                            |                     |           |           |           |           |           |           |           |       |         |           |        |           |             |
+| ClassLease                 | MediumRun-.NET 11.0 | .NET 11.0 |  6.506 ns | 0.0904 ns | 0.1296 ns |  6.259 ns |  6.805 ns |  6.641 ns |  1.00 |    0.00 |     165 B | 0.0038 |      32 B |        1.00 |
+| PlainStructLease           | MediumRun-.NET 11.0 | .NET 11.0 |  2.792 ns | 0.0629 ns | 0.0941 ns |  2.663 ns |  3.042 ns |  2.917 ns |  0.43 |    0.02 |     131 B |      - |         - |        0.00 |
+| GenerationLease            | MediumRun-.NET 11.0 | .NET 11.0 |  2.736 ns | 0.0347 ns | 0.0509 ns |  2.659 ns |  2.830 ns |  2.807 ns |  0.42 |    0.01 |     156 B |      - |         - |        0.00 |
+| InterlockedGenerationLease | MediumRun-.NET 11.0 | .NET 11.0 |  6.281 ns | 0.0110 ns | 0.0164 ns |  6.257 ns |  6.316 ns |  6.305 ns |  0.97 |    0.02 |     169 B |      - |         - |        0.00 |
+| ClassLeaseAsync            | MediumRun-.NET 11.0 | .NET 11.0 | 12.824 ns | 0.2179 ns | 0.3262 ns | 12.291 ns | 13.429 ns | 13.104 ns |  1.97 |    0.06 |   3,040 B | 0.0124 |     104 B |        3.25 |
+| GenerationLeaseAsync       | MediumRun-.NET 11.0 | .NET 11.0 | 12.020 ns | 0.0983 ns | 0.1410 ns | 11.809 ns | 12.354 ns | 12.184 ns |  1.85 |    0.04 |   3,034 B | 0.0086 |      72 B |        2.25 |
+
+### PooledLeaseBenchmark (run 3)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.8 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  .NET 10.0           : .NET 10.0.16 (10.0.16, 10.0.1626.57010), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                     | Job                 | Runtime   | Mean      | Error     | StdDev    | Min       | Max       | P90       | Ratio | RatioSD | Code Size | Gen0   | Allocated | Alloc Ratio |
+|--------------------------- |-------------------- |---------- |----------:|----------:|----------:|----------:|----------:|----------:|------:|--------:|----------:|-------:|----------:|------------:|
+| ClassLease                 | .NET 10.0           | .NET 10.0 |  6.333 ns | 0.0774 ns | 0.1110 ns |  6.197 ns |  6.616 ns |  6.490 ns |  1.00 |    0.00 |     165 B | 0.0038 |      32 B |        1.00 |
+| PlainStructLease           | .NET 10.0           | .NET 10.0 |  2.660 ns | 0.0094 ns | 0.0135 ns |  2.642 ns |  2.684 ns |  2.681 ns |  0.42 |    0.01 |     131 B |      - |         - |        0.00 |
+| GenerationLease            | .NET 10.0           | .NET 10.0 |  2.751 ns | 0.0102 ns | 0.0146 ns |  2.721 ns |  2.787 ns |  2.765 ns |  0.43 |    0.01 |     156 B |      - |         - |        0.00 |
+| InterlockedGenerationLease | .NET 10.0           | .NET 10.0 |  6.282 ns | 0.0281 ns | 0.0411 ns |  6.221 ns |  6.361 ns |  6.341 ns |  0.99 |    0.02 |     169 B |      - |         - |        0.00 |
+| ClassLeaseAsync            | .NET 10.0           | .NET 10.0 | 12.718 ns | 0.1285 ns | 0.1923 ns | 12.422 ns | 12.963 ns | 12.929 ns |  2.01 |    0.05 |   2,398 B | 0.0124 |     104 B |        3.25 |
+| GenerationLeaseAsync       | .NET 10.0           | .NET 10.0 | 12.827 ns | 0.1349 ns | 0.1978 ns | 12.571 ns | 13.327 ns | 13.107 ns |  2.03 |    0.05 |   2,358 B | 0.0086 |      72 B |        2.25 |
+|                            |                     |           |           |           |           |           |           |           |       |         |           |        |           |             |
+| ClassLease                 | MediumRun-.NET 11.0 | .NET 11.0 |  6.387 ns | 0.0465 ns | 0.0666 ns |  6.256 ns |  6.480 ns |  6.466 ns |  1.00 |    0.00 |     171 B | 0.0038 |      32 B |        1.00 |
+| PlainStructLease           | MediumRun-.NET 11.0 | .NET 11.0 |  2.663 ns | 0.0139 ns | 0.0191 ns |  2.638 ns |  2.713 ns |  2.684 ns |  0.42 |    0.01 |     137 B |      - |         - |        0.00 |
+| GenerationLease            | MediumRun-.NET 11.0 | .NET 11.0 |  2.895 ns | 0.0284 ns | 0.0425 ns |  2.842 ns |  2.957 ns |  2.947 ns |  0.45 |    0.01 |     162 B |      - |         - |        0.00 |
+| InterlockedGenerationLease | MediumRun-.NET 11.0 | .NET 11.0 |  6.402 ns | 0.0125 ns | 0.0188 ns |  6.362 ns |  6.436 ns |  6.425 ns |  1.00 |    0.01 |     175 B |      - |         - |        0.00 |
+| ClassLeaseAsync            | MediumRun-.NET 11.0 | .NET 11.0 | 12.803 ns | 0.0810 ns | 0.1187 ns | 12.569 ns | 13.022 ns | 12.954 ns |  2.00 |    0.03 |   3,122 B | 0.0124 |     104 B |        3.25 |
+| GenerationLeaseAsync       | MediumRun-.NET 11.0 | .NET 11.0 | 11.997 ns | 0.0699 ns | 0.1046 ns | 11.831 ns | 12.197 ns | 12.096 ns |  1.88 |    0.03 |   3,116 B | 0.0086 |      72 B |        2.25 |
+
 ## Visited marks (2026-12-23, HX 370)
 
 - Verdict: **adopted** - a generation number is the fastest way to reset a reused table of marks at both sizes
