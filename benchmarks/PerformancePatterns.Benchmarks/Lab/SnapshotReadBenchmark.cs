@@ -1,5 +1,7 @@
 namespace PerformancePatterns.Benchmarks.Lab;
 
+using System.Runtime.CompilerServices;
+
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Jobs;
 
@@ -100,6 +102,10 @@ public class SnapshotReadContendedBenchmark
 
     private Action<int> replacedWorker = default!;
 
+    private Action<int> versionedInLambdaWorker = default!;
+
+    private Action<int> replacedInLambdaWorker = default!;
+
     private long observed;
 
     [Params(1, 4)]
@@ -111,6 +117,8 @@ public class SnapshotReadContendedBenchmark
         lockWorker = CreateWorker(new LockedState());
         versionedWorker = CreateWorker(new VersionedState());
         replacedWorker = CreateWorker(new ReplacedState());
+        versionedInLambdaWorker = CreateInLambdaWorker(new VersionedState());
+        replacedInLambdaWorker = CreateInLambdaWorker(new ReplacedState());
     }
 
     [Benchmark(Baseline = true, OperationsPerInvoke = Iterations)]
@@ -134,17 +142,52 @@ public class SnapshotReadContendedBenchmark
         return observed;
     }
 
+    [Benchmark(OperationsPerInvoke = Iterations)]
+    public long VersionedReadInLambda()
+    {
+        Parallel.For(0, Workers, versionedInLambdaWorker);
+        return observed;
+    }
+
+    [Benchmark(OperationsPerInvoke = Iterations)]
+    public long ReplacedReadInLambda()
+    {
+        Parallel.For(0, Workers, replacedInLambdaWorker);
+        return observed;
+    }
+
     public static void Verify()
     {
         var benchmark = new SnapshotReadContendedBenchmark { Workers = 4 };
         benchmark.Setup();
-        if ((benchmark.LockRead() != 10) || (benchmark.VersionedRead() != 10) || (benchmark.ReplacedRead() != 10))
+        if ((benchmark.LockRead() != 10) || (benchmark.VersionedRead() != 10) || (benchmark.ReplacedRead() != 10) ||
+            (benchmark.VersionedReadInLambda() != 10) || (benchmark.ReplacedReadInLambda() != 10))
         {
             throw new InvalidOperationException("Verify failed. SnapshotReadContended");
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long ReadLoop<TState>(TState state)
+        where TState : class, ISharedState
+    {
+        var last = 0L;
+        for (var i = 0; i < Iterations; i++)
+        {
+            last = state.Read().Sum;
+        }
+
+        return last;
+    }
+
     private Action<int> CreateWorker<TState>(TState state)
+        where TState : class, ISharedState
+    {
+        state.Write(new StateValue(1, 2, 3, 4));
+        return _ => Volatile.Write(ref observed, ReadLoop(state));
+    }
+
+    private Action<int> CreateInLambdaWorker<TState>(TState state)
         where TState : class, ISharedState
     {
         state.Write(new StateValue(1, 2, 3, 4));
