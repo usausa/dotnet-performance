@@ -326,7 +326,7 @@ public void Draw(in MutableContext context) => context.Value.Use();
 
 **Caveats:** The effect varies with size, call frequency, and whether the JIT inlines. Inlining can make the copy disappear entirely, so measure before and after.
 
-**Do not hold a type-argument struct in a `readonly` field:** placing a strategy struct (`where TStrategy : struct, IStrategy`) in a `readonly` field makes every non-inlined call take a defensive copy of the whole struct. For a 64-byte struct, `readonly` takes **1.65-4.17 ns** against 1.63-1.83 ns for a plain field (slower in all six launches; the value depends on the launch), and calling through `Unsafe.AsRef(in field)` brings it back to 1.64 ns. NativeAOT: +0.04 ns. At 16 bytes the order changes from launch to launch and there is no difference (code 87 → 97 B). When the call inlines they overlap (R-10). A stateful struct in a `readonly` field is called on the copy, so its state never advances. IDE0044 suggests `readonly`, but using the primary-constructor parameter directly does not trigger it → [Results](benchmarks/results/MEM-04-StructPass.md)
+**Do not hold a type-argument struct in a `readonly` field:** placing a strategy struct (`where TStrategy : struct, IStrategy`) in a `readonly` field makes every non-inlined call take a defensive copy of the whole struct. For a 64-byte struct most launches run at the same 1.6-2.1 ns as a plain field, but **about one launch in five stays at about 4.2 ns (2.5x)** (10 of 48; none for a plain field or a call through `Unsafe.AsRef(in field)`). NativeAOT: +0.04-0.06 ns. At 16 bytes there is no difference under the JIT (code 87 → 97 B) and +0.01-0.02 ns on NativeAOT. When the call inlines they overlap (R-10). A stateful struct in a `readonly` field is called on the copy, so its state never advances. IDE0044 suggests `readonly`, but using the primary-constructor parameter directly does not trigger it → [Results](benchmarks/results/MEM-04-StructPass.md)
 
 ---
 
@@ -969,7 +969,7 @@ public static BusyStateScope Begin(this IBusyState state) => new(state);
 - A public struct raises CA1815 (implement equality). Decide up front whether to add the operators or to suppress it the way the surrounding code does
 - Make `default(TScope).Dispose()` harmless (`owner?.Release()`). A struct can always be default-constructed, so unlike the box the type cannot rule out "no scope"
 - **Disposing two copies of the struct releases twice.** A scope that counts nesting breaks, because a copy cannot know about the earlier disposal. Keep such a scope a reference type
-- **A pool lease loses its box the same way.** Changing the type that returns a rented item through `using` from a class to a struct goes **6.40 ns / 32 B → 2.70 ns / 0 B (0.42x, 0.57x on NativeAOT)**. A copy can return twice, so keep the generation number from the rent and check it on return (+0.06-0.23 ns, BUF-09). **Across an `await` the gain shrinks to fewer allocated bytes** (13.10 ns / 104 B → 12.15 ns / 72 B, 0.93x; overlapping on net10) → [Results](benchmarks/results/BUF-09-Generation.md)
+- **A pool lease loses its box the same way.** Changing the type that returns a rented item through `using` from a class to a struct goes **6.40 ns / 32 B → 2.70 ns / 0 B (0.42x, 0.57x on NativeAOT)**. A copy can return twice, so keep the generation number from the rent and check it on return (+0.06-0.23 ns, BUF-09). **Across an `await` little remains beyond fewer allocated bytes** (104 B → 72 B; the time is 0.93-0.94x on net11 and 1.01-1.03x on net10) → [Results](benchmarks/results/BUF-09-Generation.md)
 
 ---
 
@@ -1388,7 +1388,7 @@ Returning a lease through `using` (STK-11):
 | The same with `Interlocked.CompareExchange` | 6.31 ns | 8.92 ns |
 
 - For the table of marks, the generation number is the fastest at either size. In the small table, clearing only the touched slots is slower than clearing all
-- The check adds 0.06-0.23 ns to the plain struct (+0.06 on net10). With `Interlocked` it adds 3.4 ns, so use that **only when another thread may return the item**
+- The check adds 0.06-0.23 ns to the plain struct (3 of 7 JIT runs overlap). With `Interlocked` it adds 3.4-3.6 ns, so use that **only when another thread may return the item**
 
 **AOT:** ✅ No issues
 
@@ -1564,7 +1564,7 @@ public static T Convert<T>(int value)
 - A method containing `throw` is still inlined by the JIT (a `hasValue ? value : throw new X()` getter, net10 and net11). What a helper buys is **not duplicating the exception construction into each caller** (the caller's loop goes 104 B → 63-69 B) and **inlining under Native AOT** (AOT does not inline the getter with the `throw` written in place, but does inline the helper forms). Under the JIT all three take the same time (229-231 ns). Under AOT `if (!hasValue) { Throw(); } return value;` reads 1.09x and `? : Throw()` 1.86x from its branch layout, so call the helper behind an `if`
 - **That rationale does not apply to methods marked `[MethodImpl(AggressiveInlining)]`.** Inlining is forced there, so whether it is allowed never comes up; the benefit comes from something else — **the exception construction stops being duplicated into every call site**. Even for an `[AggressiveInlining]` argument-validation wrapper, separating the throw takes the call site from **125 B to 81 B (−35%)** and the time from 1.219 to 1.160 ns (0.95x, non-overlapping confidence intervals). **A rationale that does not apply is not a reason to skip the pattern**
 - The same design used by the BCL's ThrowHelper and `ArgumentNullException.ThrowIfNull`
-- **A rarely taken `stackalloc` qualifies too.** A method containing `stackalloc` pays the stack allocation and check prologue even on calls that never reach it. In a formatter that writes one digit directly and uses `stackalloc` only otherwise, moving the `stackalloc` side into its own method goes **2.11 ns → 0.52-0.82 ns (0.25-0.38x, depending on the launch)** and the code shrinks from 1,691 to 163 B. NativeAOT: 2.21 → 0.55 ns (0.25x) → [Results](benchmarks/results/JIT-04-ColdPathSplit.md)
+- **A rarely taken `stackalloc` qualifies too.** A method containing `stackalloc` pays the stack allocation and check prologue even on calls that never reach it. In a formatter that writes one digit directly and uses `stackalloc` only otherwise, moving the `stackalloc` side into its own method goes **2.11 ns → 0.52 or 0.80 ns (0.25x or 0.38x; each launch settles on one of the two)** and the code shrinks from 1,691 to 163 B. NativeAOT: 2.21 → 0.55 ns (0.25x) → [Results](benchmarks/results/JIT-04-ColdPathSplit.md)
 
 **AOT:** ✅ No issues
 
@@ -1956,16 +1956,16 @@ public sealed class LoggingInterceptor : IInterceptor
 | Form | 4-stage chain | Filter, map and sum (1,024 items) | Same (NativeAOT) |
 |---|---:|---:|---:|
 | Hand-written (loop) | 0.34 ns | 229 ns | 215 ns |
-| Delegate chain | 5.89 (17.5) | 435 (1.90) | 1,500 (6.97) |
+| Delegate chain | 4.73-5.89 (14.1-17.5) | 435 (1.90) | 1,500 (6.97) |
 | Interface array | 4.52 (13.4) | — | — |
 | LINQ | — | 591 / 48 B (2.58) | 8,568 / 88 B (39.8) |
 | **Struct chain** | **0.57 (1.70)** | **267 (1.16)** | **238 (1.10)** |
 
-- The struct chain unrolls into one loop: 0.10x of the delegates and 0.13x of the interface array. The gap to the hand-written code is reading each stage's setting from a field instead of a constant
-- **NativeAOT has no PGO, so delegates and LINQ get heavier and the gap widens** (chain: 0.58 ns against 3.05 ns for delegates). The struct chain is the same as under the JIT
+- The struct chain unrolls into one loop: 0.10-0.12x of the delegates and 0.13x of the interface array. The gap to the hand-written code is reading each stage's setting from a field instead of a constant
+- **NativeAOT has no PGO, and the gap widens for the 1,024-item query** (delegates go from 1.6x to 6.3x of the struct form, LINQ from 2.2x to 36x). The gap of the 4-stage chain narrows (0.57 ns against 3.05 ns for delegates, 5.3x). The struct chain is the same as under the JIT
 - The order holds at 16 items too (loop 4.34 ns, struct 5.30, delegates 7.41, LINQ 15.19)
 
-**AOT:** ✅ No issues (the gain is larger than under the JIT, as above; see "Assumptions that change under AOT")
+**AOT:** ✅ No issues (for the query the gain is larger than under the JIT, as above; see "Assumptions that change under AOT")
 
 **Example:**
 
@@ -2431,7 +2431,7 @@ return (length << 16)
 
 - Collisions obviously happen (e.g. `AxxxBxxxC` and `AyyyByyyC` hash the same). Always pair a hash match with a full equality comparison, and check the collision rate against the real key set
 - **It clusters when paired with a power-of-two mask (BIT-02).** The length is shifted up by 16 bits, the first character by 8 and the middle one by 4, so neither the length nor the first character reaches the low 6 bits that select one of 64 buckets; the last character decides almost alone. The 32 names `Column0`-`Column31` use only 10 of 64 buckets and compare 2.1 times per hit on average. Mixing with a multiplication and taking the high bits (BIT-02) gives 20 buckets and 1.4 compares. **`SampledNameTable` now indexes by this multiply-shift** (hits are no slower than the mask for any of the four name sets; misses are 0.58-0.96x)
-- **For numbered names, `Dictionary` is faster from 64 names.** Three characters cannot tell `Column0`-`Column63` apart, and even with multiply-shift hits take 1.26x (64 names) and 1.51x (128 names) of `Dictionary` (0.72x at 32, 0.62x for 32 business column names) → [Results](benchmarks/results/COL-04-SampledNameTable.md)
+- **For numbered names, `Dictionary` is faster from 64 names on hits and already at 32 on misses (1.47x at 32).** Three characters cannot tell `Column0`-`Column63` apart, and even with multiply-shift hits take 1.26x (64 names) and 1.51x (128 names) of `Dictionary` (0.72x at 32, 0.62x for 32 business column names) → [Results](benchmarks/results/COL-04-SampledNameTable.md)
 - With no seed or randomization it is defenseless against hash flooding (deliberately injecting colliding keys). Do not use it for general-purpose hash tables that accept external input as keys — reserve it for closed, known sets
 - The implementation’s `CalculateHash` reads its three characters through a manual ref (`GetReference` + `Unsafe.Add`). **The indexed form cannot eliminate one bounds check on `value[length >> 1]`** (the Tier1 code keeps an RNGCHKFAIL path: 128 B vs 115 B, 56 vs 49 instructions) while the time difference is below measurement resolution — kept as the R-02 exception (sampling access whose range is guaranteed by construction)
 
@@ -2440,8 +2440,8 @@ return (length << 16)
 **Measured findings on applicability:**
 
 - The comparison against the C# compiler's string switch was re-measured in [TXT-10](#-txt-10-aggregating-string-matching-into-a-switch). **The compiler picks its strategy by keys-per-length-bucket, not by key count** - only at 128 keys does it switch to a full-text FNV hash plus a **191-node binary search** over the hashes; it never becomes a jump table
-- The winner changes with size: **at 4 keys the generated code is identical to a hand-written `Equals` chain** (60 instructions, 263 B); **up to 64 keys the compiler's switch and a sampled-hash switch are level** (1.06 hit / 1.00 miss at 64); **above 64 the sampled hash wins** (at 128 the compiler's switch degrades to 1.73x hit / 3.79x miss). **Key length is not a criterion** (no reversal even at 16 keys of 58-62 characters)
-- The runtime table (`SampledNameTable`) loses to the compiler's switch from 16 to 128 keys (1.09-1.41x hit). **Use a switch (or a generated sampled-hash switch) when the key set is fixed at compile time, and the runtime table only when the set is known only at run time**
+- The winner changes with size: **at 4 keys the generated code is identical to a hand-written `Equals` chain** (60 instructions, 263 B); **up to 64 keys the compiler's switch and a sampled-hash switch are level** (1.10 hit / 1.04 miss at 64); **above 64 the sampled hash wins** (at 128 the compiler's switch degrades to 1.38x hit / 3.66x miss). **Key length is not a criterion** (no reversal even at 16 keys of 58-62 characters)
+- The runtime table (`SampledNameTable`) loses to the compiler's switch up to 64 keys (hit 1.83x at 16, 1.22x at 64) and beats it at 128 (0.84x), but loses to a sampled-hash switch at every size (hit 1.16-2.00x). **Use a switch (or a generated sampled-hash switch) when the key set is fixed at compile time, and the runtime table only when the set is known only at run time**
 - For case-insensitive enum name parsing it is overwhelming: 0.11-0.24x versus `Enum.TryParse` (ignoreCase). A plain string switch is Ordinal and therefore unusable for ignoreCase, which leaves this pattern the only option. For a handful of entries a chain of `Equals(OrdinalIgnoreCase)` ifs (0.17x) is enough
 - For key sets where fixed first/middle/last sampling collides, search for non-colliding sampling positions at code-generation time (Source Generator) and bake them in as constants
 
@@ -2616,7 +2616,7 @@ else
 **Goal:** When a small pair of integers built inside the program (coordinates, ID pairs) is a dictionary key, use a lighter mix than `HashCode.Combine`. The default `GetHashCode` of a `readonly record struct` is enough as is.
 
 - `HashCode.Combine` runs a per-process random seed and the xxHash32 mix (rotates and multiplies). A dictionary keyed by outside input needs that against crafted collisions; keys built inside the program do not
-- The `record struct` default multiplies and adds the `EqualityComparer<T>.Default.GetHashCode` of each field, and runs as fast as a hand-written `(x * 397) ^ y`
+- The `record struct` default multiplies and adds the `EqualityComparer<T>.Default.GetHashCode` of each field, and a dictionary lookup takes as long as with a hand-written `(x * 397) ^ y` (the hash alone is 0.40 ns against 0.27 ns)
 - The whole dictionary lookup still comes out at 0.52-0.55x, a smaller gap than the hash alone but a real one
 
 ```csharp
@@ -2859,7 +2859,7 @@ foreach (var token in new SpanTokenizer<char>(line.AsSpan(), ','))
 
 **Measured (net10 / x86-64-v4):** Versus `string.Split`, 0.47x with 4 tokens — but **1.15x (slower) with 64 tokens**, where string.Split's vectorized scan wins; allocation goes from 216B-3,096B → **0B** in every case. Against `MemoryExtensions.Split` on .NET 9+ it is 4-13% faster with a smaller code size (707B vs 910B). Choose it for allocation elimination and short token counts, not as a blanket speed win.
 
-**Line and column only on error (net11 / x86-64-v4, cutting tokens from 100 lines):** against 1,328 ns for counting lines and columns while reading, keeping only the offset takes **1,277 ns (0.96x)** and the code shrinks from 254 to 219 B. Line and column can be computed when reporting the error, with `Count('\n')` and `LastIndexOf('\n')` up to the offset (26.6 ns once at the last offset). Skipping about 8 leading spaces with `IndexOfAnyExcept` slows it to **3,120 ns (2.35x)**, so skip short runs of whitespace one character at a time → [Results](benchmarks/results/SEQ-01-SpanTokenizer.md)
+**Line and column only on error (net11 / x86-64-v4, cutting tokens from 100 lines):** against 1,328 ns for counting lines and columns while reading, keeping only the offset takes **1,277 ns (0.96-0.97x)** and the code shrinks from 254 to 219 B. Line and column can be computed when reporting the error, with `Count('\n')` and `LastIndexOf('\n')` up to the offset (26.6 ns once at the last offset). Skipping about 8 leading spaces with `IndexOfAnyExcept` slows it to **3,120 ns (2.35x)**, so skip short runs of whitespace one character at a time → [Results](benchmarks/results/SEQ-01-SpanTokenizer.md)
 
 ---
 
@@ -3097,7 +3097,7 @@ public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationTo
 | 16 KB | 30.6 µs / 17,193 B | 14.9 µs (0.49) / 16,488 B | 29.1 µs (0.95) / 656 B | **14.0 µs (0.46) / 80 B** |
 | 256 KB | 59.8 µs / 263,079 B | 83.2 µs (1.39x) / 262,375 B | 34.6 µs (0.58) / 656 B | **19.4 µs (0.32) / 80 B** |
 
-- `RandomAccess.Read` is the fastest at every size and allocates only 80 B
+- `RandomAccess.Read` is level with `ReadAllBytes` up to 16 KB and the fastest at 256 KB, and allocates only 80 B at every size
 - `ReadAllBytes` keeps up to 16 KB but is slower than the async version at 256 KB (allocating the large array). **The ranking changes with size**
 - For small files most of the async read's time is the async round trip; pooling only reduces the allocation
 
@@ -3195,7 +3195,7 @@ for (var i = 0; i < span.Length; i++)
 
 **Effect and adoption conditions (measured):**
 
-- Lookups are **faster with Frozen when the keys are ints from 0 in sequence or an enum** (0.32-0.36x at 4-256 entries, 0.49-0.58x under Native AOT, regardless of count). They are no faster for sparse int values (1.04 / 1.10 / 1.12x at 16 / 256 / 1024 entries, 1.28-1.32x at 8) or string keys (the table below). Re-measured on net11, sparse ints hit slightly faster at 0.92 / 0.95 / 0.94x and **miss slower at 1.02 / 1.16 / 1.15x** (16 / 256 / 4,096 entries; COL-04). Composite keys: `(Type, Type?)` is faster at 4-64 entries (0.36-0.90x); `(int, int)` only at 4 entries (0.35-0.74x; 0.89-1.02x from 16). **Construction is 5-11x slower** (1.9-7.6x for int, enum and composite keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
+- Lookups are **faster with Frozen when the keys are ints from 0 in sequence or an enum** (0.32-0.36x at 4-256 entries, 0.49-0.58x under Native AOT, regardless of count). They are no faster for sparse int values (1.04 / 1.10 / 1.12x at 16 / 256 / 1024 entries, 1.28-1.32x at 8) or string keys (the table below). Re-measured on net11, sparse ints hit slightly faster at 0.92-0.94 / 0.92-0.95 / 0.94-1.03x (the one 1.03x run overlaps) and **miss slower at 1.01-1.03 / 1.16-1.17 / 1.15-1.40x** (16 / 256 / 4,096 entries; COL-04). Composite keys: `(Type, Type?)` is faster at 4-64 entries (0.36-0.90x); `(int, int)` only at 4 entries (0.35-0.74x; 0.89-1.02x from 16). **Construction is 5-11x slower** (1.9-7.6x for int, enum and composite keys) and allocates far more — only for tables built once at startup and read forever. `FrozenSet<string>` hits are no faster than `HashSet<string>` either (0.94-1.06x)
 - For some key sets the lookup advantage reverses as well (measured: 1.15-1.31x slower than Dictionary for 64 enum names). Measure with real data before adopting
 
 **Re-verified on net11 (net11 / net10, x86-64-v4):** building is not cheaper on net11. The build ratio against `Dictionary` is 9.4 / 7.6 / 5.4x on net10 and 10.7 / 8.3 / 5.5x on net11 (16 / 256 / 1024 entries), with identical allocation. The net11 pre-sizing (#128300) applies only when a count-known sequence of `KeyValuePair` is passed without selectors (803 → 495 KB, 0.88x at 4,096 entries); the selector form already allocated that little on net10, and a sequence of unknown count is not helped. The adoption condition stays. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
@@ -3208,7 +3208,7 @@ for (var i = 0; i < span.Length; i++)
 | Construction allocation | 4.25x | 4.25x | 3.95x (122 KB) |
 | Lookup (Frozen / Dictionary) | 1.07 | 0.97 (➖ measurement noise) | **1.19 (❌ slower, real)** |
 
-**For string keys there is no measurable lookup gain at any size — and at 1024 entries Frozen lookup is measurably slower.** Scaling up does not rescue the trade-off; the 5-10x construction cost is never amortized. Adopt it only when a lookup win is measurable on real data. For name resolution over a known key set, COL-04 (sampled hash table, 0.60-0.62x versus Dictionary) is the surer bet. The general record on the rejection side is R-08. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
+**For string keys there is no measurable lookup gain at any size — and at 1024 entries Frozen lookup is measurably slower.** Scaling up does not rescue the trade-off; the 5-10x construction cost is never amortized. Adopt it only when a lookup win is measurable on real data. For name resolution over a known key set, COL-04 (sampled hash table, 0.60-0.76x versus Dictionary) is the surer bet. The general record on the rejection side is R-08. → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 - For dictionaries keyed by `Type`, a purpose-built implementation (TYP-01 style type slots, or an open-addressed type hash map) is about 3x faster than FrozenDictionary
 - Under Native AOT, Frozen is slower for 4 `(Type, Type?)` keys (1.00x for hits, 1.71x for misses); from 16 entries it is 0.77-0.87x under AOT too. Under AOT the `Dictionary` with `(Type, Type?)` keys is itself about 4x slower than under the JIT (18-33 us against 4.6-7.4 us for 1,024 lookups) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 - A `ReadOnlyDictionary` wrapper is reliably slower by the cost of the wrapper (to express immutability, expose `FrozenDictionary` or `IReadOnlyDictionary` instead)
@@ -3244,7 +3244,7 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 **Use cases:** Keyword resolution in parsers, protocol header resolution, every name-lookup API that takes a `ReadOnlySpan<char>`.
 
-**Measured (net10 / x86-64-v4, included in the COL-04 measurements):** A span-key AlternateLookup costs about the same as a direct string-key lookup (1.0x at 4 / 16 / 32 entries). Its value is **being able to look up without the `ToString()` allocation (plus copy) when a span is all you have**; for a known key set the sampled hash table (COL-04) is faster still, at 0.59-0.75x of AlternateLookup. → [Results](benchmarks/results/COL-04-SampledNameTable.md)
+**Measured (net10 / x86-64-v4, included in the COL-04 measurements):** A span-key AlternateLookup takes 1.04-1.08x of a direct string-key lookup (4 / 16 / 32 entries). Its value is **being able to look up without the `ToString()` allocation (plus copy) when a span is all you have**; for a known key set the sampled hash table (COL-04) is faster still, at 0.59-0.71x of AlternateLookup. → [Results](benchmarks/results/COL-04-SampledNameTable.md)
 
 **Caveats:** The comparer must implement `IAlternateEqualityComparer` (the default string comparer and `StringComparer.Ordinal(IgnoreCase)` already do). The same API exists on `FrozenDictionary` and `HashSet`.
 
@@ -3257,9 +3257,9 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 **Findings (measured):**
 
 - Up to about 8 entries: a chain of `string.Equals` ifs is among the fastest (0.17x versus `Enum.TryParse` for enum name resolution). At small sizes even a linear array scan beats a dictionary
-- From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. Numbered names such as `Column0`-`Column63` are the exception: from 64 of them `Dictionary` is faster (BIT-01). An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
+- From roughly a dozen entries: the sampled-hash switch (BIT-01) is consistently fast. Numbered names such as `Column0`-`Column63` are the exception: `Dictionary` is faster from 64 of them on hits and already at 32 on misses (BIT-01). An Equals chain is fast when access follows declaration order but degrades 3-5x for reverse or partial access — choose for stability across access shapes, not for the average
 - FrozenDictionary rarely comes out fastest at this scale (up to ~32 entries); it was never the fastest at any column count in the measurements (with string keys; for ints from 0 in sequence or enum keys Frozen takes 0.32-0.36x of `Dictionary` → COL-02)
-- Sparse int keys: a hand-written table twice the entry count, probed linearly (index by multiply-shift, BIT-02), hits at **0.47 / 0.57 / 0.49x** of `Dictionary` (16 / 256 / 4,096 entries). Misses are 0.78x at 16 entries but slower at 256 and 4,096 (1.07x, 1.06x). Keep `Dictionary` when misses dominate → [Results](benchmarks/results/LAB-HashTableDesign.md)
+- Sparse int keys: a hand-written table twice the entry count, probed linearly (index by multiply-shift, BIT-02), hits at **0.47-0.48 / 0.55-0.57 / 0.49-0.50x** of `Dictionary` (16 / 256 / 4,096 entries). Misses are 0.77-0.78x at 16 entries but slower at 256 and 4,096 (1.07-1.11x, 1.05-1.06x). Keep `Dictionary` when misses dominate → [Results](benchmarks/results/LAB-HashTableDesign.md)
 - `FrozenSet<string>.Contains` is faster for misses at some counts (against `HashSet<string>`: 0.52x at 4 entries and 0.66x at 64, 1.06x at 16 and 1.22x at 256). Hits are 0.94-1.06x, and with construction included it is 2.9-7.4x slower from 16 entries. For a set fixed at compile time a `switch` (or an `||` chain at 4 entries) takes 0.29-0.63x on hits (misses tie or lose from 64 entries) → [Results](benchmarks/results/COL-02-FrozenCondition.md)
 
 **AOT:** ✅ No issues
@@ -3270,20 +3270,20 @@ public bool TryResolve(ReadOnlySpan<char> name, out int value)
 
 **If the key set is fixed at compile time, write a plain `switch` first** - up to 64 entries it beats every implementation in this table → [TXT-10](#-txt-10-aggregating-string-matching-into-a-switch). Use this pattern when there are **more than 64 entries, the set is only known at runtime, or code size is the constraint**.
 
-**Implementation in this repo:** [SampledNameTable.cs](src/PerformancePatterns/Col/SampledNameTable.cs) (BIT-01 hash + BIT-02 mask + Ordinal confirmation inside the bucket) / [Tests](tests/PerformancePatterns.Tests/Col/SampledNameTableTest.cs) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Col/SampledNameTableBenchmark.cs) / [Results](benchmarks/results/COL-04-SampledNameTable.md)
+**Implementation in this repo:** [SampledNameTable.cs](src/PerformancePatterns/Col/SampledNameTable.cs) (BIT-01 hash + BIT-02 multiply-shift index + Ordinal confirmation inside the bucket) / [Tests](tests/PerformancePatterns.Tests/Col/SampledNameTableTest.cs) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Col/SampledNameTableBenchmark.cs) / [Results](benchmarks/results/COL-04-SampledNameTable.md)
 
 **Measured (net10 / x86-64-v4, name resolution by element count):**
 
 | Implementation | 4 entries | 16 entries | 32 entries |
 |---|---|---|---|
 | `Dictionary` (string key, baseline) | 1.00 | 1.00 | 1.00 |
-| Linear search | 0.62 | 1.77 (❌) | 3.23 (❌) |
-| Sampled hash table | **0.60** | **0.62** | **0.75** |
+| Linear search | 0.63 | 1.69 (❌) | 3.10 (❌) |
+| Sampled hash table | **0.65** | **0.63** | **0.76** |
 | `Dictionary` AlternateLookup (span-key baseline) | 1.00 | 1.00 | 1.00 |
-| `FrozenDictionary` AlternateLookup | 1.03 | 0.90 | 0.89 |
-| **Sampled hash table (span key)** | **0.59** | **0.60** | **0.75** |
+| `FrozenDictionary` AlternateLookup | 1.09 | 0.86 | 0.87 |
+| **Sampled hash table (span key)** | **0.62** | **0.59** | **0.71** |
 
-The sampled hash table is consistently fast at every size, and on span-key comparisons it beats FrozenDictionary too. Linear search matches it at 4 entries but degrades quickly beyond that. Its code size is smaller as well, 692-706 B against Dictionary (about 1.1KB) and Frozen (about 2.1KB).
+The sampled hash table is consistently fast at every size, and on span-key comparisons it beats FrozenDictionary too. Linear search matches it at 4 entries but degrades quickly beyond that. Its code size is smaller as well, 773-796 B against Dictionary (1.2-1.5KB) and Frozen (about 2.0KB).
 
 ---
 
@@ -3501,7 +3501,7 @@ lock (sync)
 
 - `OrderByDescending(…).Take(n)` copies the elements and their keys for the full length (2.0 MB at 100,000 items). Copying and calling `Sort` orders everything and is slower still
 - The standard `PriorityQueue<TElement, TPriority>(n)` is enough. Once full, compare with the minimum through `TryPeek` and call `DequeueEnqueue` only when the item is larger
-- A hand-written array heap (`SiftDown` only) allocates a single `T[n]` and runs at 0.76-1.07x of `PriorityQueue` depending on the sizes
+- A hand-written array heap (`SiftDown` only) allocates a single `T[n]` and runs at 0.76-1.07x of `PriorityQueue` on shuffled input and 1.05-1.85x on ascending input
 
 ```csharp
 // ❌ Copies and orders everything, then uses the head
@@ -3934,9 +3934,9 @@ var trimmed = start < 0 ? [] : field[start..(end + 1)];
 
 **Effect:**
 
-- **The window is 5-64 entries.** At 16 keys it is **0.51x hit / 0.33x miss** against an `Equals` chain, and it beats `Dictionary` (1.38x) and `SampledNameTable` (1.09x) on hit
-- **At 64 keys it is level with a hand-written sampling-hash switch** (1.06x hit, 1.00x miss, CIs overlap)
-- **At 128 keys it collapses** (1.73x hit, **3.79x** miss) because Roslyn switches to an FNV-1a hash over every character plus a 191-node binary search tree
+- **The window is 5-64 entries.** At 16 keys it is **0.57x hit / 0.33x miss** against an `Equals` chain, and it beats `Dictionary` (1.50x) and `SampledNameTable` (1.04x) on hit
+- **At 64 keys it is about level with a hand-written sampling-hash switch** (1.10x hit, 1.04x miss; 1.01x and 0.99x on net11)
+- **At 128 keys it collapses** (1.38x hit, **3.66x** miss) because Roslyn switches to an FNV-1a hash over every character plus a 191-node binary search tree
 - **At <=4 keys there is no effect** - the compiler emits **the same instruction stream** as a hand-written `Equals` chain (60 instructions, 263 B). On span input the chain was faster on net10 (1.17x); on net11 the span chain and the span switch compile to the same size (165 / 157 B) and the gap is gone
 - Since C# 11 a `ReadOnlySpan<char>` constant pattern gets the same optimization (about 1.1x the string switch)
 
@@ -3972,37 +3972,37 @@ public static int GetIndex(ReadOnlySpan<char> name) => name switch
 
 | Approach | 16 hit | 16 miss | 64 hit | 128 hit | 128 miss |
 |---|---:|---:|---:|---:|---:|
-| `Equals` chain (baseline at 16) | 3.466 ns | 6.080 ns | — | — | — |
-| **Plain switch** | **1.776 (0.51)** | **1.993 (0.33)** | 2.792 (1.06) | 4.580 (1.73) | 10.112 (**3.79**) |
-| Sampling-hash switch (baseline at 64 / 128) | — | — | **2.633 (1.00)** | **2.650 (1.00)** | **2.687 (1.00)** |
-| `SampledNameTable` (COL-04) | 3.788 (1.09) | 4.908 (0.81) | 3.607 (1.37) | 3.722 (1.41) | 4.300 (1.61) |
+| `Equals` chain (baseline at 16) | 3.090 ns | 5.312 ns | — | — | — |
+| **Plain switch** | **1.762 (0.57)** | **1.750 (0.33)** | 2.657 (1.10) | 3.839 (1.38) | 10.113 (**3.66**) |
+| Sampling-hash switch (baseline at 64 / 128) | — | — | **2.413 (1.00)** | **2.783 (1.00)** | **2.766 (1.00)** |
+| `SampledNameTable` (COL-04) | 3.218 (1.04) | 3.050 (0.57) | 3.238 (1.34) | 3.218 (1.16) | 3.316 (1.20) |
 
-**Code size grows with the key set** (1,185 B at 16 keys, 11,611 B at 128). `SampledNameTable` stays flat at 730-780 B, so where binary size or I-cache pressure matters the table can win even when it is 1.1-1.9x slower. → [Results](benchmarks/results/TXT-10-StringSwitchDispatch.md)
+**Code size grows with the key set** (1,171 B at 16 keys, 11,591 B at 128). `SampledNameTable` stays flat at 792-823 B, so where binary size or I-cache pressure matters the table can win even when it is 1.2-2.0x slower. → [Results](benchmarks/results/TXT-10-StringSwitchDispatch.md)
 
 **Use cases:** Name-to-index resolution emitted by a Source Generator (DB columns, property names, JSON keys), enum name resolution, protocol header dispatch.
 
-**Where it does not apply - matching that needs a conversion:** the gain above is against a **plain** `Equals` chain, one where the probe is compared exactly as it arrives. **It does not hold once the input has to be converted first.** On the DB column-name shape (`OrdinalIgnoreCase`), upper-casing the probe so a plain switch can be used lost in **all 12 conditions measured** (3 conversion forms x 2 column counts x 2 naming conventions): 2.0-3.0x at 8 columns and 1.35-2.91x at 24.
+**Where it does not apply - matching that needs a conversion:** the gain above is against a **plain** `Equals` chain, one where the probe is compared exactly as it arrives. **It does not hold once the input has to be converted first.** On the DB column-name shape (`OrdinalIgnoreCase`), upper-casing the probe so a plain switch can be used lost in **all 12 conditions measured** (3 conversion forms x 2 column counts x 2 naming conventions): 2.4-4.0x at 8 columns and 1.9-2.9x at 24, on both net10 and net11. Even when the probe is already upper case and `string.ToUpperInvariant()` makes no copy, it still loses (1.06-1.36x at 24).
 
-| Approach (per column, PascalCase) | 8 cols | 24 cols |
+| Approach (per column, PascalCase, net11) | 8 cols | 24 cols |
 |---|---:|---:|
-| `Equals(OrdinalIgnoreCase)` chain | **3.24 ns** | - |
-| Sampling-hash switch | - | 3.55 ns |
-| Plain switch, no case handling | 3.86 ns | **3.24 ns** |
-| `Ascii.ToUpper` (SIMD) + span switch | 6.57 ns | 6.43 ns |
-| `MemoryExtensions.ToUpperInvariant` + span switch | 7.26 ns | 6.91 ns |
-| `string.ToUpperInvariant()` + string switch | 9.67 ns | 10.33 ns (+976 B) |
+| `Equals(OrdinalIgnoreCase)` chain | **2.40 ns** | - |
+| Sampling-hash switch | - | 3.31 ns |
+| Plain switch, no case handling | **2.32 ns** | **2.35 ns** |
+| `Ascii.ToUpper` (SIMD) + span switch | 5.66 ns | 6.55 ns |
+| `MemoryExtensions.ToUpperInvariant` + span switch | 6.06 ns | 6.70 ns |
+| `string.ToUpperInvariant()` + string switch | 8.12 ns | 9.54 ns (+976 B) |
 
-**Normalization adds 2.7-3.2 ns per column, and the SIMD form only shaves 6-11% off that.** The cost is structural - fold every character into a buffer, then read every character again in the switch - so no API choice avoids it, and it exceeds the switch's own dispatch gain. **When a conversion is required, convert as few characters as possible:** the hash form with upper-cased sampling plus an `OrdinalIgnoreCase` confirm touches 3 characters instead of all of them.
+**Normalization adds 3.7-4.5 ns per column with `MemoryExtensions.ToUpperInvariant`, and the SIMD form only shaves 4-11% off that (3.3-4.2 ns per column).** The cost is structural - fold every character into a buffer, then read every character again in the switch - so no API choice avoids it, and it exceeds the switch's own dispatch gain. **When a conversion is required, convert as few characters as possible:** the hash form with upper-cased sampling plus an `OrdinalIgnoreCase` confirm touches 3 characters instead of all of them.
 
-**The headline is not that `OrdinalIgnoreCase` is expensive** - it is the cheapest primitive in the table. What costs is the conversion introduced to avoid needing it. snake_case reproduces every row within a few percent. → [Measurement](benchmarks/results/LAB-ColumnMatch.md) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ColumnMatchBenchmark.cs)
+**The headline is not that `OrdinalIgnoreCase` is expensive** - at 8 columns the chain runs at about the same speed as the case-sensitive plain switch. What costs is the conversion introduced to avoid needing it. snake_case and net10 give the same order. → [Measurement](benchmarks/results/LAB-ColumnMatch.md) / [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ColumnMatchBenchmark.cs)
 
-**The plain switch is not universally the faster match - the crossover is the column count.** Measured like for like (every variant reached through the same per-column call), the chain wins at 8 columns and the switch wins at 24:
+**Where case sensitivity is acceptable, the plain switch is enough.** Measured like for like (every variant reached through the same per-column call), it is level with the chain at 8 columns and beats the sampling-hash switch at 24:
 
 | | 8 cols | 24 cols |
 |---|---|---|
-| Plain ordinal switch vs the generated form | **1.17-1.19x slower** | **0.91x** (PascalCase; snake_case ties at 0.98x) |
+| Plain ordinal switch vs the generated form | 0.97-0.99x (level) | **0.69-0.71x** |
 
-A chain compares the probe against the literals in declaration order, so its cost grows with the column count (about 4.5 comparisons on average at 8, 12.5 at 24) while a switch stays flat. That is the same boundary this catalog already draws between a chain and a sampling-hash switch. Where case sensitivity is acceptable at 24+ columns the ordinal switch is the better generated shape - 0.91x with a third less code (2,212 vs 3,261 B).
+A chain compares the probe against the literals in declaration order, so its cost grows with the column count (about 4.5 comparisons on average at 8, 12.5 at 24) while a switch stays flat (2.32 and 2.35 ns per column). That is also why a chain gives way to a sampling-hash switch as columns increase. Where case sensitivity is acceptable, emit the ordinal switch up to 64 entries; at 24 columns its code is also 30-40% smaller (2,034 vs 3,422 B on net11).
 
 **Caution:** The switch is **ordinal (case-sensitive)**. **Key length is not a criterion** (no reversal even at 58-62 characters). Expect **around 0.5x against a chain at 16 keys** - a real win, but not an order-of-magnitude one.
 
@@ -4693,7 +4693,7 @@ Summing `int`s (very little work per item):
 | 1,000,000 | 50.8 µs | 181 µs (3.57x) | **17.8 µs (0.35)** | 174 µs (3.43x) |
 | 10,000,000 | 587 µs | 1,617 µs (2.76x) | **401 µs (0.68)** | 1,547 µs (2.64x) |
 
-A computation of about 14 ns per item (`Math.Sin` and `Math.Exp`):
+A computation of about 5 ns per item (`Math.Sin` and `Math.Exp`):
 
 | Items | Sequential | Per element | `Partitioner.Create` | **Chunks** |
 |---:|---:|---:|---:|---:|
@@ -4727,7 +4727,7 @@ return Sum(results);
 
 **Use cases:** aggregating or transforming large arrays, per-row processing of images or matrices, validating large batches.
 
-**Caveat:** A fixed number of chunks waits for the slowest one when the work per chunk varies. When it varies, leave it to `Partitioner.Create(0, length)` (0.17x for the computation at 100,000 items).
+**Caveat:** A fixed number of chunks waits for the slowest one when the work per chunk varies. When it varies, leave it to `Partitioner.Create(0, length)`. Even with even work, `Partitioner` is faster for the computation at 100,000 items (97.3 µs against 149 µs).
 
 **Repository implementation:** [Benchmark](benchmarks/PerformancePatterns.Benchmarks/Lab/ParallelSumBenchmark.cs) / [Results](benchmarks/results/CON-04-ParallelChunk.md)
 
@@ -4741,16 +4741,16 @@ return Sum(results);
 
 | Signal | Reply 0 µs | Reply 2 µs | Reply 20 µs |
 |---|---:|---:|---:|
-| `AutoResetEvent` | 7.07 µs | 10.26 µs | 28.39 µs |
-| `SemaphoreSlim` | 0.25-0.27 µs | **2.36 µs (0.23)** | **20.41 µs (0.72)** |
-| `ManualResetEventSlim` (no spinning) | 6.83 µs | 11.20 µs | 28.82 µs |
-| `ManualResetEventSlim` (default) | 0.13-0.18 µs | **2.29 µs (0.22)** | 25.59 µs (0.90) |
-| `ManualResetEventSlim` (spins up to 2,047) | 0.21 µs | **2.30 µs (0.22)** | **20.24 µs (0.71)** |
-| Spinning with a time limit (example below) | 0.27 µs | **2.27 µs (0.22)** | **20.36 µs (0.72)** |
+| `AutoResetEvent` | 6.95-7.07 µs | 9.61-10.25 µs | 25.80-28.39 µs |
+| `SemaphoreSlim` | 0.25-0.27 µs | **2.36-2.38 µs (0.23-0.25)** | **20.40-20.41 µs (0.72-0.79)** |
+| `ManualResetEventSlim` (no spinning) | 6.83-7.55 µs | 11.02-11.20 µs | 26.20-28.82 µs |
+| `ManualResetEventSlim` (default) | 0.13-0.17 µs | **2.29-2.31 µs (0.22-0.24)** | 24.96-25.59 µs (0.90-0.97) |
+| `ManualResetEventSlim` (spins up to 2,047) | 0.13-0.21 µs | **2.28-2.30 µs (0.22-0.24)** | **20.24-20.28 µs (0.71-0.79)** |
+| Spinning with a time limit (example below) | 0.27-0.31 µs | **2.27-2.30 µs (0.22-0.24)** | **20.21-20.36 µs (0.72-0.78)** |
 
-- When the reply comes within a few µs, every spin-then-sleep form is 0.22-0.23x of `AutoResetEvent`. **Default to `SemaphoreSlim` or `ManualResetEventSlim`**
-- **When replies take longer, bound the spin by time.** At a 20 µs reply the default `ManualResetEventSlim` finishes spinning and goes to sleep (25.6 µs); the time-bounded and long-spinning forms take 20.2-20.4 µs
-- The reply-0 µs rows jitter because the CPU mixes Zen 5 and Zen 5c cores (range of two runs)
+- When the reply comes within a few µs, every spin-then-sleep form is 0.22-0.25x of `AutoResetEvent`. **Default to `SemaphoreSlim` or `ManualResetEventSlim`**
+- **When replies take longer, bound the spin by time.** At a 20 µs reply the default `ManualResetEventSlim` finishes spinning and goes to sleep (25.0-25.6 µs); the time-bounded and long-spinning forms take 20.2-20.4 µs
+- The table gives the range of two runs. The reply-0 µs round trip **changes 2.5-4.4x with the cores the two threads land on** (default `ManualResetEventSlim`: 0.13 µs on the two threads of one Zen 5 core, 0.22 µs on two Zen 5 cores, 0.30 µs on two Zen 5c cores, 0.51 µs across Zen 5 and Zen 5c). On every placement the spin-then-sleep forms are 0.02-0.09x of `AutoResetEvent`
 
 **AOT:** ✅ No issues
 
@@ -4972,7 +4972,7 @@ if (reader.Read())
 }
 ```
 
-**Choosing a column-name matching strategy:** Switch between a chain of `String.Equals(OrdinalIgnoreCase)` (few columns) and a sampling-hash switch (moderate to many) based on the column count (COL-04 / BIT-01). Codegen knows the column count at generation time, so it can emit the right one. Where case-sensitive matching is acceptable, emit a **plain ordinal switch** instead - fastest up to 64 entries (TXT-10), and at 24 columns it measures 0.91-0.98x of the sampling-hash switch with a third less code. **Never normalise the probe to make that switch usable:** upper-casing first costs 2.7-3.2 ns per column and loses to the case-insensitive form in every condition measured (2.0-3.0x at 8 columns, 1.35-2.91x at 24) → [LAB-ColumnMatch](benchmarks/results/LAB-ColumnMatch.md).
+**Choosing a column-name matching strategy:** Switch between a chain of `String.Equals(OrdinalIgnoreCase)` (few columns) and a sampling-hash switch (moderate to many) based on the column count (COL-04 / BIT-01). Codegen knows the column count at generation time, so it can emit the right one. Where case-sensitive matching is acceptable, emit a **plain ordinal switch** instead - fastest up to 64 entries (TXT-10), and at 24 columns it measures 0.69-0.71x of the sampling-hash switch with 30-40% less code. **Never normalise the probe to make that switch usable:** upper-casing first costs 3.3-4.2 ns per column even with SIMD and loses to the case-insensitive form in every condition measured (2.4-4.0x at 8 columns, 1.9-2.9x at 24) → [LAB-ColumnMatch](benchmarks/results/LAB-ColumnMatch.md).
 
 **Choosing a CommandBehavior:**
 
@@ -5233,7 +5233,7 @@ By the same standard as the net10 table above, the list of **what the .NET 11 JI
 
 ## ⚠️ Assumptions that change under AOT
 
-Every measurement in this document was taken under **JIT (net10, Dynamic PGO enabled)**. Native AOT has neither a JIT nor PGO, so **any form that was fast because it relied on PGO's speculative optimizations loses its advantage under AOT**. Re-evaluate the following when AOT is your main target.
+Unless noted otherwise, the measurements in this document were taken under **JIT (net10 or net11, Dynamic PGO enabled)**. Native AOT has neither a JIT nor PGO, so **any form that was fast because it relied on PGO's speculative optimizations loses its advantage under AOT**. Re-evaluate the following when AOT is your main target.
 
 | Item | Measured under JIT (with PGO) | What happens under AOT | Guidance for AOT |
 |---|---|---|---|
@@ -5269,7 +5269,7 @@ Techniques measured and judged to have no effect or to be counterproductive. **D
 | R-07 | `SearchValues` for 2-3 candidate characters | The dedicated `IndexOfAny(char, char)` overload is faster |
 | R-08 | Adopting `FrozenDictionary` unconditionally | 5-11x construction cost; lookups are faster only for ints from 0 in sequence, enums and `(Type, Type?)` keys |
 | R-09 | Using `fixed` pointers where Span would do | The same speed or slower (pinning adds fixed cost) |
-| R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable (calling a large type-argument struct without inlining is slower instead → MEM-04) |
+| R-10 | Expecting JIT optimizations from readonly fields | As long as the access inlines, the difference is unmeasurable (calling a large type-argument struct without inlining is slower in some launches → MEM-04) |
 | R-11 | Holding a delegate bound directly to a static method | Going through a thunk can make it the slowest call form of all |
 | R-12 | ref field cursors for iteration (C# 11) | Ties Span + for (1.00x), and reading one element at a time through a cursor is 1.32x slower |
 | R-13 | Pinned (POH) buffers for performance | fixed measures as free, while POH allocation costs 17.5x plus Gen2 |

@@ -68,17 +68,17 @@ public static int GetIndex(ReadOnlySpan<char> name)
 
 **実測の裏付け:**
 
-- 素の switch は 16 件で Equals 連鎖の **0.51 倍(hit)/ 0.33 倍(miss)**、64 件でサンプリングハッシュ switch と互角(1.06 / 1.00)、**128 件で 1.73 / 3.79 倍に崩壊** → [TXT-10-StringSwitchDispatch.md](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
+- 素の switch は 16 件で Equals 連鎖の **0.57 倍(hit)/ 0.33 倍(miss)**、64 件でサンプリングハッシュ switch とほぼ互角(1.10 / 1.04)、**128 件で 1.38 / 3.66 倍に崩壊** → [TXT-10-StringSwitchDispatch.md](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
 - 4 件では素の switch と Equals 連鎖の**命令列が完全一致**(60 命令 / 263 B) → 同上
-- サンプリングハッシュ表(実行時版)が `Dictionary` の 0.56〜0.84 倍、Span キーでは `FrozenDictionary` にも全サイズで勝つ → [COL-04-SampledNameTable.md](../benchmarks/results/COL-04-SampledNameTable.md)
-- 線形探索(Equals 連鎖の実行時版)が勝つのは 4 件まで、16 件で 2.73 倍に劣化 → 同上(出し分け閾値の根拠)
+- サンプリングハッシュ表(実行時版)が `Dictionary` の 0.60〜0.76 倍、Span キーでは `FrozenDictionary` にも全サイズで勝つ → [COL-04-SampledNameTable.md](../benchmarks/results/COL-04-SampledNameTable.md)
+- 線形探索(Equals 連鎖の実行時版)が勝つのは 4 件まで、16 件で 1.69 倍に劣化 → 同上(出し分け閾値の根拠)
 - 生成時に位置を選べるため、衝突するキー集合ではサンプリング位置の変更で回復できる(実行時版にはできない生成ならではの自由度)
 
 **注意:**
 
-- 大文字小文字を無視する場合は**素の switch を使えない**(switch は ordinal 固定)。サンプリング文字を大文字化して計算し、確定比較を `OrdinalIgnoreCase` にする。比較は常に序数系(TXT-03)。**入力を先に正規化して素の switch へ流す形は実測で 8 列 4.5〜7.8 倍 / 24 列 1.76〜1.89 倍の劣化**(正規化の増分 4.8〜5.2 ns/列が switch のディスパッチ利得 4.3 ns/列を上回る。SIMD の `Ascii.ToUpper` でも同じ)→ [TXT-10](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
+- 大文字小文字を無視する場合は**素の switch を使えない**(switch は ordinal 固定)。サンプリング文字を大文字化して計算し、確定比較を `OrdinalIgnoreCase` にする。比較は常に序数系(TXT-03)。**入力を先に正規化して素の switch へ流す形は実測で 8 列 2.4〜4.0 倍 / 24 列 1.9〜2.9 倍の劣化**(正規化の増分は SIMD の `Ascii.ToUpper` でも 3.3〜4.2 ns/列で、switch のディスパッチ利得を上回る)→ [LAB-ColumnMatch](../benchmarks/results/LAB-ColumnMatch.md)
 - **キー長は出し分けの基準にならない。** 58〜62 文字 × 16 件でも Roslyn は FNV を使わず、長さジャンプテーブル + 先頭文字 + ベクトル比較で捌く。切替を決めるのは文字数ではなく**長さバケットあたりの件数**
-- switch のコードサイズは件数に比例する(16 件 1,185 B → 128 件 11,611 B)。AOT サイズや I-cache 圧が制約になるなら、64 件以下でも実行時テーブル(COL-04、730〜780 B 一定)を選ぶ余地がある
+- switch のコードサイズは件数に比例する(16 件 1,171 B → 128 件 11,591 B)。AOT サイズや I-cache 圧が制約になるなら、64 件以下でも実行時テーブル(COL-04、792〜823 B 一定)を選ぶ余地がある
 
 ---
 

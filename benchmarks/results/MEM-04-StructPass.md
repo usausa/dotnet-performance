@@ -2,7 +2,7 @@
 
 ## Split launches of the readonly call (2026-12-24, HX 370)
 
-- Verdict: **the 4 ns launches of `ReadonlyCall64` can be attributed to the instruction that writes the 64-byte copy in
+- Verdict: **the 4 ns launches of `ReadonlyCall64` most likely come from the instruction that writes the 64-byte copy in
   one go** - with `DOTNET_EnableAVX512=0` (x86-64-v3) the method grows from 117 to 118 B and none of 20 launches lands at
   4 ns
 - 5 passes x 4 launches each; `ReadonlyCall64` launches at 1.6 / 1.9 / 4 ns (below 1.75, 1.75-2.1, above 4.1 ns):
@@ -91,6 +91,7 @@ IterationCount=15  LaunchCount=2  WarmupCount=10
 | MutableCall64       | NativeAOT 11.0      | NativeAOT 11.0 | 1.830 ns | 0.0026 ns | 0.0036 ns | 1.831 ns | 1.824 ns | 1.838 ns | 1.834 ns |         - |
 | ReadonlyCall64      | NativeAOT 11.0      | NativeAOT 11.0 | 1.889 ns | 0.0151 ns | 0.0196 ns | 1.891 ns | 1.867 ns | 1.911 ns | 1.910 ns |         - |
 | ReadonlyAsRefCall64 | NativeAOT 11.0      | NativeAOT 11.0 | 1.832 ns | 0.0070 ns | 0.0096 ns | 1.831 ns | 1.822 ns | 1.869 ns | 1.837 ns |         - |
+
 ## Type-argument struct in a readonly field (2026-12-23, HX 370)
 
 - Verdict: **adopted for 64-byte structs** - a non-inlined call on a type-argument struct held in a `readonly` field takes

@@ -6,7 +6,7 @@
   1,000,000 items, and per-element work and PLINQ never do
 - Sum: chunks 10.85x / 1.92x / 0.35x / 0.68x of sequential at 10k / 100k / 1M / 10M; per element 58.6x-2.76x; PLINQ
   23.4x-2.64x
-- Computation (about 14 ns per item): per element 4.63x / 0.85x / 0.26x at 1k / 10k / 100k; `Partitioner` 13.1x / 1.17x /
+- Computation (about 5 ns per item): per element 4.63x / 0.85x / 0.26x at 1k / 10k / 100k; `Partitioner` 13.1x / 1.17x /
   0.17x; chunks 2.21x / 0.41x / 0.26x
 - 24 logical cores (Zen 5 and Zen 5c mixed)
 

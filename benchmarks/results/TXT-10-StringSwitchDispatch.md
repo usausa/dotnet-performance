@@ -2,8 +2,9 @@
 
 ## SampledTable with the multiply-shift index (2026-12-24, HX 370)
 
-- Verdict: **unchanged** - the runtime table (`SampledTable`, now indexed by multiply-shift) still loses to the
-  compiler-generated switch at every size; it matches or beats the Equals chain only at 16 keys
+- Verdict: **unchanged** - the runtime table (`SampledTable`, now indexed by multiply-shift) loses to the
+  hand-written sampling switch at 16 (long keys), 64 and 128 keys and to the compiler-generated switch up to 64 keys;
+  at 128 keys it is 0.84x / 0.83x hit and 0.33x / 0.30x miss of the span switch (net10 / net11)
 - 16 keys (`StringSwitchBenchmark`, baseline Equals chain): hit 3.218 ns (1.04x) on net10, 3.071 ns (0.98x, overlapping
   the chain) on net11; miss 3.050 ns (0.57x) and 2.807 ns (0.53x). The string switch is 0.57-0.58x hit / 0.33-0.36x miss
 - 16 long keys (baseline hand-written sampling switch): hit 2.00x / 1.97x, miss 1.87x / 1.92x (net10 / net11)

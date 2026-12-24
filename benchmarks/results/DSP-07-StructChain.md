@@ -7,7 +7,7 @@
   order (0.343 / 5.596 / 4.388 / 0.574)
 - 1,024 items on net11: loop 229.2, LINQ 590.6 / 48 B, delegates 434.5, struct 266.7 ns. net10: LINQ 717.5 (Error 92),
   delegates 456.4, struct 267.6
-- NativeAOT widens the gap: 1,024 items loop 215.3, LINQ 8,568 / 88 B, delegates 1,500, struct 237.7 ns; chain
+- NativeAOT widens the gap of the query and narrows the gap of the chain: 1,024 items loop 215.3, LINQ 8,568 / 88 B, delegates 1,500, struct 237.7 ns; chain
   delegates 3.049, interface array 1.310, struct 0.575 ns
 - The JIT rows of the NativeAOT run agree; there `StructOperators` at 1,024 items reads 299.9 ± 22.9 ns (min 266.8)
 

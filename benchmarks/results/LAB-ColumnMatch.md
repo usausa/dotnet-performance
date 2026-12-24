@@ -2,7 +2,7 @@
 
 ## net11 / net10 re-verification (2026-11-19, HX 370)
 
-- Verdict: unchanged - converting the probe still loses in all 12 conditions on net11; the generated chain / hash is the fastest at 8 columns and the plain span switch at 24
+- Verdict: converting the probe still loses in all 12 conditions on both runtimes (2.4-4.0x at 8 columns, 1.9-2.9x at 24; 3.3-4.2 ns per column even with SIMD). **The 8-column crossover of the earlier record is gone:** through the same harness the plain span switch is level with the chain (0.97-0.99x, was 1.17-1.19x) and at 24 columns it is 0.69-0.71x of the sampling hash (was 0.91-0.98x)
 - `ToUpperInvariant` + string switch got 0.78-0.80x faster on net11 when the probe is already upper case (34.4 → 26.9 ns at 8, 107.5 → 84.0 ns at 24). At 24 columns that leaves it 1.06-1.08x of the generated hash instead of 1.36x, still a loss
 - The string-switch forms carry 1.3-2.5x more code on net11 (up to 9.9 KB) with no time change where the probe is not already upper case
 

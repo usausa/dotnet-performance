@@ -68,17 +68,17 @@ public static int GetIndex(ReadOnlySpan<char> name)
 
 **Measured evidence:**
 
-- A plain switch is **0.51x (hit) / 0.33x (miss)** of the Equals chain at 16 entries, level with the sampling-hash switch at 64 (1.06 / 1.00), and **collapses to 1.73 / 3.79x at 128** → [TXT-10-StringSwitchDispatch.md](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
+- A plain switch is **0.57x (hit) / 0.33x (miss)** of the Equals chain at 16 entries, about level with the sampling-hash switch at 64 (1.10 / 1.04), and **collapses to 1.38 / 3.66x at 128** → [TXT-10-StringSwitchDispatch.md](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
 - At 4 entries the plain switch and the Equals chain have an **identical instruction stream** (60 instructions, 263 B) → same record
-- The sampling hash table (runtime version) runs at 0.56–0.84x of `Dictionary`, and with Span keys beats even `FrozenDictionary` at every size → [COL-04-SampledNameTable.md](../benchmarks/results/COL-04-SampledNameTable.md)
-- Linear search (the runtime version of the Equals chain) only wins up to 4 entries, degrading to 2.73x at 16 → same record (the basis for the branch threshold)
+- The sampling hash table (runtime version) runs at 0.60–0.76x of `Dictionary`, and with Span keys beats even `FrozenDictionary` at every size → [COL-04-SampledNameTable.md](../benchmarks/results/COL-04-SampledNameTable.md)
+- Linear search (the runtime version of the Equals chain) only wins up to 4 entries, degrading to 1.69x at 16 → same record (the basis for the branch threshold)
 - Because the positions are chosen at generation time, a colliding key set can be recovered by moving the sampling positions (a degree of freedom unique to codegen that the runtime version does not have)
 
 **Caveats:**
 
-- Case-insensitive matching **cannot use the plain switch** (a switch is always ordinal). Upper-case the sampled characters before computing the hash and make the confirming comparison `OrdinalIgnoreCase`. Comparisons are always ordinal (TXT-03). **Normalizing the input up front to reach a plain switch measures 4.5-7.8x slower at 8 columns and 1.76-1.89x at 24** - normalization adds 4.8-5.2 ns per column, more than the switch's 4.3 ns dispatch gain, and the SIMD `Ascii.ToUpper` version is no cheaper → [TXT-10](../benchmarks/results/TXT-10-StringSwitchDispatch.md)
+- Case-insensitive matching **cannot use the plain switch** (a switch is always ordinal). Upper-case the sampled characters before computing the hash and make the confirming comparison `OrdinalIgnoreCase`. Comparisons are always ordinal (TXT-03). **Normalizing the input up front to reach a plain switch measures 2.4-4.0x slower at 8 columns and 1.9-2.9x at 24** - normalization adds 3.3-4.2 ns per column even with the SIMD `Ascii.ToUpper`, more than the switch's dispatch gain → [LAB-ColumnMatch](../benchmarks/results/LAB-ColumnMatch.md)
 - **Key length is not a branching criterion.** Even at 16 keys of 58-62 characters Roslyn does not use FNV — it uses a length jump table, the first character, and a vector compare. What decides the switchover is **keys per length bucket**, not character count
-- Switch code size grows with the count (1,185 B at 16 entries, 11,611 B at 128). Where AOT size or I-cache pressure is the constraint, a runtime table (COL-04, a flat 730-780 B) is worth considering even below 64 entries
+- Switch code size grows with the count (1,171 B at 16 entries, 11,591 B at 128). Where AOT size or I-cache pressure is the constraint, a runtime table (COL-04, a flat 792-823 B) is worth considering even below 64 entries
 
 ---
 

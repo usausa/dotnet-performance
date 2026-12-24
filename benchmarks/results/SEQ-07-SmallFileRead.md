@@ -87,7 +87,7 @@ LaunchCount=2  WarmupCount=10
 
 ## Small file reads (2026-12-23, HX 370)
 
-- Verdict: **adopted** - pool + `RandomAccess.Read` is the fastest at 1 / 16 / 256 KB (0.49x / 0.46x / 0.32x of
+- Verdict: **adopted** - pool + `RandomAccess.Read` is the fastest at 256 KB and level with `ReadAllBytes` up to 16 KB (0.49x / 0.46x / 0.32x of
   `ReadAllBytesAsync`) and allocates 80 B
 - `ReadAllBytes` matches it up to 16 KB (overlapping at 1 KB) but is 1.39x of `ReadAllBytesAsync` at 256 KB
 - Pool + async `FileStream` overlaps `ReadAllBytesAsync` at 1 and 16 KB and is 0.58x at 256 KB, with 656 B

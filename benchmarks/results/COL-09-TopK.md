@@ -3,7 +3,7 @@
 ## Launches of the bounded heap (2026-12-24, HX 370)
 
 - Verdict: **no launch near 300 µs in 20** - every launch of `BoundedHeap` at 100,000 / 10 / Shuffled stayed on the
-  fast side (69.6-88.4 µs, median 77.6 µs); the 300 µs launch of the first run was a single launch
+  fast side (69.6-88.4 µs, median 77.9 µs); the 300 µs launch of the first run was a single launch
 - `BoundedHeap` 79.32 ± 2.12 µs, `BoundedPriorityQueue` 90.92 ± 1.42 µs (86.0-100.9 µs per launch); heap / queue
   median 0.85x, z = -4.9
 - The launch medians spread between about 70 and 88 µs, lower than the 86.3 ± 2.4 µs of the 2026-12-22 re-run

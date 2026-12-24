@@ -8,7 +8,7 @@
   `ManualResetEventSlim` default 0.125 → 0.512 µs, `SemaphoreSlim` 0.200 → 0.847 µs, `AutoResetEvent` 3.71 (zen5) →
   11.9 µs (mixed)
 - The kernel waits are fastest on two Zen 5 cores (3.7-3.8 µs) rather than on one core (6.1-6.4 µs)
-- The unpinned values of 2026-12-23 (0.13-0.18 µs for the default spin, 0.25-0.27 µs for `SemaphoreSlim`) lie between
+- The unpinned values of 2026-12-23 (0.13-0.17 µs for the default spin, 0.25-0.27 µs for `SemaphoreSlim`) lie between
   smt and zen5
 - 2 passes x 3 launches per pinning; masks from `GetLogicalProcessorInformation`: smt 3, zen5 5, zen5c 1280, mixed 257.
   .NET SDK 11.0.101 / runtime 11.0.1
@@ -75,7 +75,7 @@ Per-launch medians (µs):
 - Reply 2 µs: `AutoResetEvent` 10.26, `SemaphoreSlim` 2.36, MRES no spin 11.20, MRES default 2.29, MRES 2,047 spins 2.30,
   time-bounded 2.27 µs
 - Reply 20 µs: 28.39 / 20.41 / 28.82 / 25.59 / 20.24 / 20.36 µs
-- Reply 0 µs: `SemaphoreSlim` (SD 21 % and 25 %) and MRES default (SD 33 %, then 5 %) jitter; the CPU mixes Zen 5 and
+- Reply 0 µs: `SemaphoreSlim` (SD 21 % and 25 %) and MRES default (SD 33 %, then 7 %) jitter; the CPU mixes Zen 5 and
   Zen 5c cores. Measured twice; the catalog gives the range of the two runs (0.249 / 0.269 µs and 0.175 / 0.128 µs)
 
 ### HandoffSpinBenchmark (first run)

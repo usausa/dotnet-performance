@@ -4,7 +4,7 @@
 
 - Verdict: **adopted, same direction** - keeping only the offset is again faster than counting lines while reading:
   1,301 → 1,256 ns (0.97x, disjoint; the 2026-12-23 run gave 0.96x). Code 254 → 219 B
-- Searching for the line start on every token (`OffsetOnlyWithSearch`) is 2.39x; locating once on the error is 25.6 ns
+- Skipping the leading white space with `IndexOfAnyExcept` (`OffsetOnlyWithSearch`) is 2.39x; locating once on the error is 25.6 ns
 - .NET SDK 11.0.101 / runtime 11.0.1
 
 ### ErrorPositionBenchmark
