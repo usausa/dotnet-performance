@@ -106,6 +106,10 @@ public class SnapshotReadContendedBenchmark
 
     private Action<int> replacedInLambdaWorker = default!;
 
+    private Action<int> versionedLocalCopyWorker = default!;
+
+    private Action<int> replacedLocalCopyWorker = default!;
+
     private long observed;
 
     [Params(1, 4)]
@@ -119,6 +123,8 @@ public class SnapshotReadContendedBenchmark
         replacedWorker = CreateWorker(new ReplacedState());
         versionedInLambdaWorker = CreateInLambdaWorker(new VersionedState());
         replacedInLambdaWorker = CreateInLambdaWorker(new ReplacedState());
+        versionedLocalCopyWorker = CreateLocalCopyWorker(new VersionedState());
+        replacedLocalCopyWorker = CreateLocalCopyWorker(new ReplacedState());
     }
 
     [Benchmark(Baseline = true, OperationsPerInvoke = Iterations)]
@@ -156,12 +162,27 @@ public class SnapshotReadContendedBenchmark
         return observed;
     }
 
+    [Benchmark(OperationsPerInvoke = Iterations)]
+    public long VersionedReadLocalCopy()
+    {
+        Parallel.For(0, Workers, versionedLocalCopyWorker);
+        return observed;
+    }
+
+    [Benchmark(OperationsPerInvoke = Iterations)]
+    public long ReplacedReadLocalCopy()
+    {
+        Parallel.For(0, Workers, replacedLocalCopyWorker);
+        return observed;
+    }
+
     public static void Verify()
     {
         var benchmark = new SnapshotReadContendedBenchmark { Workers = 4 };
         benchmark.Setup();
         if ((benchmark.LockRead() != 10) || (benchmark.VersionedRead() != 10) || (benchmark.ReplacedRead() != 10) ||
-            (benchmark.VersionedReadInLambda() != 10) || (benchmark.ReplacedReadInLambda() != 10))
+            (benchmark.VersionedReadInLambda() != 10) || (benchmark.ReplacedReadInLambda() != 10) ||
+            (benchmark.VersionedReadLocalCopy() != 10) || (benchmark.ReplacedReadLocalCopy() != 10))
         {
             throw new InvalidOperationException("Verify failed. SnapshotReadContended");
         }
@@ -197,6 +218,23 @@ public class SnapshotReadContendedBenchmark
             for (var i = 0; i < Iterations; i++)
             {
                 last = state.Read().Sum;
+            }
+
+            Volatile.Write(ref observed, last);
+        };
+    }
+
+    private Action<int> CreateLocalCopyWorker<TState>(TState state)
+        where TState : class, ISharedState
+    {
+        state.Write(new StateValue(1, 2, 3, 4));
+        return _ =>
+        {
+            var local = state;
+            var last = 0L;
+            for (var i = 0; i < Iterations; i++)
+            {
+                last = local.Read().Sum;
             }
 
             Volatile.Write(ref observed, last);

@@ -1,5 +1,66 @@
 # R-04: foreach vs for (loop form selection)
 
+## Captured arrays in a delegate (2026-12-24, HX 370)
+
+- Verdict: **copy the captured array to a local or slice it to a span before the loop** - both are faster than indexing
+  the captured array, by 4 % for a sum and 32-34 % for a copy
+- `LoopFormCaptureBenchmark`: lambdas returned as `Func<int, int, int>` loop over elements 1,024-2,047 of a 4,096-element
+  `int[]`; four Zen 5 cores (`--affinity 85`), two runs
+- Sum, against `SumCaptured`: `SumLocalCopy` 0.96x / 0.96x, `SumSpan` 0.96x / 0.96x; `SumLocalCopy` and `SumSpan` overlap
+  in both runs (211.2 vs 211.0 ns, 211.5 vs 211.4 ns)
+- Copy with `* 3`, against `CopyCaptured`: `CopyLocalCopy` 0.68x / 0.68x, `CopySpan` 0.67x / 0.66x; `CopySpan` is 0.98x of
+  `CopyLocalCopy` in both runs (216.8 vs 221.9 ns, 217.2 vs 222.1 ns), separated
+- Code size: sum 122 / 151 / 143 B, copy 145 / 215 / 273 B (captured / local copy / span)
+- .NET SDK 11.0.101 / runtime 11.0.1
+
+### LoopFormCaptureBenchmark, four Zen 5 cores (run 1)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.13 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000001010101  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Mean     | Error   | StdDev  | Min      | Max      | P90      | Ratio | Code Size | Allocated | Alloc Ratio |
+|-------------- |---------:|--------:|--------:|---------:|---------:|---------:|------:|----------:|----------:|------------:|
+| SumCaptured   | 220.1 ns | 0.42 ns | 0.56 ns | 219.5 ns | 221.5 ns | 220.9 ns |  1.00 |     122 B |         - |          NA |
+| SumLocalCopy  | 211.2 ns | 0.25 ns | 0.38 ns | 210.6 ns | 212.2 ns | 211.8 ns |  0.96 |     151 B |         - |          NA |
+| SumSpan       | 211.0 ns | 0.18 ns | 0.26 ns | 210.5 ns | 211.4 ns | 211.3 ns |  0.96 |     143 B |         - |          NA |
+| CopyCaptured  | 325.1 ns | 0.62 ns | 0.94 ns | 323.6 ns | 327.1 ns | 326.4 ns |  1.48 |     145 B |         - |          NA |
+| CopyLocalCopy | 221.9 ns | 0.27 ns | 0.41 ns | 221.1 ns | 222.8 ns | 222.4 ns |  1.01 |     215 B |         - |          NA |
+| CopySpan      | 216.8 ns | 0.35 ns | 0.52 ns | 215.8 ns | 217.7 ns | 217.4 ns |  0.98 |     273 B |         - |          NA |
+
+### LoopFormCaptureBenchmark, four Zen 5 cores (run 2)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 88.14 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000001010101  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method        | Mean     | Error   | StdDev  | Min      | Max      | P90      | Ratio | Code Size | Allocated | Alloc Ratio |
+|-------------- |---------:|--------:|--------:|---------:|---------:|---------:|------:|----------:|----------:|------------:|
+| SumCaptured   | 220.5 ns | 0.20 ns | 0.31 ns | 220.0 ns | 221.2 ns | 220.9 ns |  1.00 |     122 B |         - |          NA |
+| SumLocalCopy  | 211.5 ns | 0.16 ns | 0.23 ns | 211.1 ns | 212.0 ns | 211.8 ns |  0.96 |     151 B |         - |          NA |
+| SumSpan       | 211.4 ns | 0.27 ns | 0.39 ns | 210.9 ns | 212.3 ns | 211.9 ns |  0.96 |     143 B |         - |          NA |
+| CopyCaptured  | 327.5 ns | 0.95 ns | 1.39 ns | 324.6 ns | 329.7 ns | 329.0 ns |  1.48 |     145 B |         - |          NA |
+| CopyLocalCopy | 222.1 ns | 0.31 ns | 0.46 ns | 221.4 ns | 223.1 ns | 222.7 ns |  1.01 |     215 B |         - |          NA |
+| CopySpan      | 217.2 ns | 0.25 ns | 0.37 ns | 216.3 ns | 217.7 ns | 217.5 ns |  0.98 |     273 B |         - |          NA |
+
 ## net11 / net10 re-verification (2026-11-18, HX 370)
 
 - Verdict: on net11 a `for` terminated by `i != length` is bounds-check free and runs like the `<` form; on net10 it

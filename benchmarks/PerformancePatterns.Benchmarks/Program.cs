@@ -161,6 +161,7 @@ public static class Program
         VisitedMarkBenchmark.Verify();
         ColdStackallocBenchmark.Verify();
         EmptyEnumeratorBenchmark.Verify();
+        LoopFormCaptureBenchmark.Verify();
 #if NET11_0_OR_GREATER
         WhiteSpaceSearchBenchmark.Verify();
         GZipEncoderBenchmark.Verify();
@@ -243,6 +244,7 @@ public static class Program
                 typeof(LoopFormSpanBenchmark),
                 typeof(LoopFormListBenchmark),
                 typeof(LoopFormStructBenchmark),
+                typeof(LoopFormCaptureBenchmark),
                 typeof(EnumerableEscapeBenchmark),
                 typeof(DelegateEscapeBenchmark),
                 typeof(BoundsCheckPatternBenchmark),

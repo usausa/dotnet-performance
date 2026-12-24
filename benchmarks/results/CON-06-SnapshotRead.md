@@ -1,5 +1,96 @@
 # CON-06: Snapshots of read-mostly values
 
+## Captured variable copied to a local (2026-12-24, HX 370)
+
+- Verdict: **copying the captured state to a local before the loop is enough with one reader and for replacement with
+  four; the version number with four readers stays slower than the own method** - `*LocalCopy` writes `var local = state;`
+  before the loop inside the `Parallel.For` lambda
+- Four Zen 5 cores (`--affinity 85`), two runs, same run and same `Workers`
+- `*LocalCopy` / `*InLambda`: Workers=1 `Versioned` 0.85x / 0.81x, `Replaced` 0.84x / 0.73x; Workers=4 `Versioned`
+  0.87x / 0.83x, `Replaced` 0.65x / 0.72x. All separated
+- `*LocalCopy` / own method (`VersionedRead`, `ReplacedRead`):
+  - Workers=1: `Versioned` 1.04x / 1.00x (overlapping in both runs); `Replaced` 1.01x / 0.97x (overlapping in run 1,
+    separated in run 2 only), so both match the own method
+  - Workers=4: `Versioned` 1.30x / 1.37x (1.252 vs 0.965 ns, 1.253 vs 0.913 ns); `Replaced` 0.84x / 0.94x (0.675 vs
+    0.802 ns, 0.727 vs 0.773 ns), faster than the own method in both runs
+- Where the loop is (`mov` of 0xF4240, one launch per form and count):
+  - Workers=1: in the lambda (`<CreateInLambdaWorker>b__0`, `<CreateLocalCopyWorker>b__0`) with the count in a
+    register. `*InLambda` has one loop; `*LocalCopy` has two (the type check is hoisted and the loop is split)
+  - Workers=4: in ``Parallel+<>c__DisplayClass19_0`2:<ForWorker>b__1`` for all four forms. `*InLambda` has one loop
+    with the count on the stack. `ReplacedReadLocalCopy` has two loops, the checked one with the count in a register
+    and the other on the stack; `VersionedReadLocalCopy` has two loops, both with the count on the stack
+- Inside the loop:
+  - `*InLambda` re-reads the captured field and repeats the type check on every iteration, at both counts
+  - The checked `*LocalCopy` loop has neither. With Workers=4 the `Versioned` loop also stores and reloads registers
+    through the stack on every iteration
+- .NET SDK 11.0.101 / runtime 11.0.1
+
+### SnapshotReadContendedBenchmark, four Zen 5 cores (run 1)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 87.44 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000001010101  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Workers | Mean        | Error     | StdDev     | Median      | Min         | Max         | P90         | Ratio | Code Size | Allocated | Alloc Ratio |
+|----------------------- |-------- |------------:|----------:|-----------:|------------:|------------:|------------:|------------:|------:|----------:|----------:|------------:|
+| **LockRead**               | **1**       |   **8.9983 ns** | **0.0174 ns** |  **0.0261 ns** |   **8.9987 ns** |   **8.9504 ns** |   **9.0567 ns** |   **9.0290 ns** |  **1.00** |   **8,688 B** |         **-** |          **NA** |
+| VersionedRead          | 1       |   0.8339 ns | 0.0035 ns |  0.0049 ns |   0.8325 ns |   0.8288 ns |   0.8473 ns |   0.8423 ns |  0.09 |   8,631 B |         - |          NA |
+| ReplacedRead           | 1       |   0.7323 ns | 0.0015 ns |  0.0022 ns |   0.7325 ns |   0.7292 ns |   0.7371 ns |   0.7348 ns |  0.08 |   8,685 B |         - |          NA |
+| VersionedReadInLambda  | 1       |   1.0193 ns | 0.0011 ns |  0.0016 ns |   1.0194 ns |   1.0167 ns |   1.0232 ns |   1.0212 ns |  0.11 |   8,370 B |         - |          NA |
+| ReplacedReadInLambda   | 1       |   0.8842 ns | 0.0252 ns |  0.0377 ns |   0.8952 ns |   0.8355 ns |   0.9483 ns |   0.9448 ns |  0.10 |   8,290 B |         - |          NA |
+| VersionedReadLocalCopy | 1       |   0.8656 ns | 0.0523 ns |  0.0766 ns |   0.8309 ns |   0.8275 ns |   1.0675 ns |   1.0168 ns |  0.10 |   8,542 B |         - |          NA |
+| ReplacedReadLocalCopy  | 1       |   0.7418 ns | 0.0409 ns |  0.0613 ns |   0.7417 ns |   0.6795 ns |   0.8057 ns |   0.8037 ns |  0.08 |   8,355 B |         - |          NA |
+|                        |         |             |           |            |             |             |             |             |       |           |           |             |
+| **LockRead**               | **4**       | **147.7339 ns** | **9.6009 ns** | **14.3702 ns** | **146.9092 ns** | **132.0505 ns** | **164.4912 ns** | **163.4737 ns** | **1.000** |   **8,653 B** |         **-** |          **NA** |
+| VersionedRead          | 4       |   0.9650 ns | 0.0900 ns |  0.1291 ns |   0.9085 ns |   0.8998 ns |   1.2608 ns |   1.2492 ns | 0.007 |   8,781 B |         - |          NA |
+| ReplacedRead           | 4       |   0.8022 ns | 0.0222 ns |  0.0311 ns |   0.7785 ns |   0.7651 ns |   0.8351 ns |   0.8343 ns | 0.005 |   8,855 B |         - |          NA |
+| VersionedReadInLambda  | 4       |   1.4440 ns | 0.0219 ns |  0.0327 ns |   1.4598 ns |   1.3721 ns |   1.4777 ns |   1.4721 ns | 0.010 |   9,309 B |         - |          NA |
+| ReplacedReadInLambda   | 4       |   1.0392 ns | 0.0251 ns |  0.0360 ns |   1.0418 ns |   0.9923 ns |   1.0772 ns |   1.0752 ns | 0.007 |   8,914 B |         - |          NA |
+| VersionedReadLocalCopy | 4       |   1.2518 ns | 0.0188 ns |  0.0264 ns |   1.2320 ns |   1.2226 ns |   1.2862 ns |   1.2813 ns | 0.009 |   9,549 B |         - |          NA |
+| ReplacedReadLocalCopy  | 4       |   0.6749 ns | 0.0041 ns |  0.0057 ns |   0.6740 ns |   0.6614 ns |   0.6821 ns |   0.6817 ns | 0.005 |   8,401 B |         - |          NA |
+
+### SnapshotReadContendedBenchmark, four Zen 5 cores (run 2)
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 87 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000001010101  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method                 | Workers | Mean        | Error      | StdDev     | Median      | Min         | Max         | P90         | Ratio | Code Size | Allocated | Alloc Ratio |
+|----------------------- |-------- |------------:|-----------:|-----------:|------------:|------------:|------------:|------------:|------:|----------:|----------:|------------:|
+| **LockRead**               | **1**       |   **8.9959 ns** |  **0.0074 ns** |  **0.0110 ns** |   **8.9954 ns** |   **8.9761 ns** |   **9.0174 ns** |   **9.0084 ns** |  **1.00** |     **123 B** |         **-** |          **NA** |
+| VersionedRead          | 1       |   0.8295 ns |  0.0021 ns |  0.0030 ns |   0.8295 ns |   0.8250 ns |   0.8365 ns |   0.8331 ns |  0.09 |   8,632 B |         - |          NA |
+| ReplacedRead           | 1       |   0.7325 ns |  0.0014 ns |  0.0021 ns |   0.7325 ns |   0.7287 ns |   0.7360 ns |   0.7351 ns |  0.08 |   8,824 B |         - |          NA |
+| VersionedReadInLambda  | 1       |   1.0215 ns |  0.0018 ns |  0.0027 ns |   1.0213 ns |   1.0170 ns |   1.0262 ns |   1.0250 ns |  0.11 |   8,371 B |         - |          NA |
+| ReplacedReadInLambda   | 1       |   0.9683 ns |  0.0506 ns |  0.0742 ns |   0.8999 ns |   0.8964 ns |   1.0469 ns |   1.0450 ns |  0.11 |   8,152 B |         - |          NA |
+| VersionedReadLocalCopy | 1       |   0.8270 ns |  0.0011 ns |  0.0017 ns |   0.8270 ns |   0.8243 ns |   0.8304 ns |   0.8290 ns |  0.09 |   8,541 B |         - |          NA |
+| ReplacedReadLocalCopy  | 1       |   0.7084 ns |  0.0159 ns |  0.0238 ns |   0.7091 ns |   0.6817 ns |   0.7342 ns |   0.7330 ns |  0.08 |   8,355 B |         - |          NA |
+|                        |         |             |            |            |             |             |             |             |       |           |           |             |
+| **LockRead**               | **4**       | **158.1013 ns** | **11.7354 ns** | **17.5650 ns** | **158.9405 ns** | **137.8919 ns** | **176.3540 ns** | **175.7863 ns** | **1.000** |   **8,758 B** |         **-** |          **NA** |
+| VersionedRead          | 4       |   0.9132 ns |  0.0028 ns |  0.0040 ns |   0.9133 ns |   0.9065 ns |   0.9212 ns |   0.9178 ns | 0.006 |   8,606 B |         - |          NA |
+| ReplacedRead           | 4       |   0.7725 ns |  0.0027 ns |  0.0038 ns |   0.7724 ns |   0.7662 ns |   0.7790 ns |   0.7773 ns | 0.005 |   8,861 B |         - |          NA |
+| VersionedReadInLambda  | 4       |   1.5112 ns |  0.0780 ns |  0.1143 ns |   1.6041 ns |   1.3917 ns |   1.6372 ns |   1.6299 ns | 0.010 |   9,173 B |         - |          NA |
+| ReplacedReadInLambda   | 4       |   1.0041 ns |  0.0052 ns |  0.0077 ns |   1.0055 ns |   0.9923 ns |   1.0179 ns |   1.0137 ns | 0.006 |   8,569 B |         - |          NA |
+| VersionedReadLocalCopy | 4       |   1.2528 ns |  0.0136 ns |  0.0195 ns |   1.2540 ns |   1.2284 ns |   1.2771 ns |   1.2731 ns | 0.008 |   9,132 B |         - |          NA |
+| ReplacedReadLocalCopy  | 4       |   0.7268 ns |  0.0056 ns |  0.0083 ns |   0.7283 ns |   0.7136 ns |   0.7384 ns |   0.7366 ns | 0.005 |   8,387 B |         - |          NA |
+
 ## Read loop in its own method (2026-12-24, HX 370)
 
 - Verdict: **only 1.05-1.10x slower with four readers** - pinned to four Zen 5 cores, the version number is 1.09-1.10x and

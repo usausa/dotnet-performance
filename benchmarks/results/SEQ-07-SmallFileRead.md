@@ -1,5 +1,68 @@
 # SEQ-07: Reading small files
 
+## Zen 5 and Zen 5c cores (2026-12-24, HX 370)
+
+- Verdict: **the discarded run matches the values on Zen 5c** - pinned to the Zen 5c cores every row is 1.47-1.60x of
+  Zen 5, and the five comparable rows are within 3 % of the discarded run. Which cores the discarded run used was not
+  recorded, so the cause is not confirmed
+- Zen 5 (`--affinity 255`) / Zen 5c (`--affinity 16776960`), one run each
+- Zen 5c / Zen 5: `ReadAllBytes` 1.54x / 1.60x / 1.47x, `PooledRandomAccess` 1.55x / 1.55x / 1.54x (1 / 16 / 256 KB)
+- Zen 5 matches the second and third runs (for example 16 KB 13.48 vs 13.50 / 13.47 µs for `PooledRandomAccess`)
+- Zen 5c / discarded run: `PooledRandomAccess` 1 KB 20.55 vs 20.98 µs, 16 KB 20.91 vs 20.95 µs, 256 KB 28.58 vs 29.08 µs;
+  `ReadAllBytes` 16 KB 22.20 vs 22.28 µs, 256 KB 113.17 vs 113.72 µs. `ReadAllBytes` at 1 KB is left out because the
+  first launch of the discarded run was at normal speed
+- `PooledRandomAccess` / `ReadAllBytes`, Zen 5 / Zen 5c: 1 KB 0.99x / 0.99x, 16 KB 0.97x / 0.94x, 256 KB 0.24x / 0.25x.
+  1 KB and 16 KB are separated in the same direction as the second and third runs on both core types
+- .NET SDK 11.0.101 / runtime 11.0.1
+
+### SmallFileReadBenchmark, Zen 5
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 87.29 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=000000000000000011111111  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method             | Size   | Mean     | Error    | StdDev   | Min      | Max      | P90      | Code Size | Gen0    | Gen1    | Gen2    | Allocated |
+|------------------- |------- |---------:|---------:|---------:|---------:|---------:|---------:|----------:|--------:|--------:|--------:|----------:|
+| **ReadAllBytes**       | **1024**   | **13.44 μs** | **0.058 μs** | **0.087 μs** | **13.30 μs** | **13.68 μs** | **13.56 μs** |   **9,914 B** |  **0.1221** |       **-** |       **-** |    **1128 B** |
+| PooledRandomAccess | 1024   | 13.25 μs | 0.024 μs | 0.035 μs | 13.20 μs | 13.33 μs | 13.29 μs |  17,774 B |       - |       - |       - |      80 B |
+| **ReadAllBytes**       | **16384**  | **13.90 μs** | **0.032 μs** | **0.046 μs** | **13.80 μs** | **13.97 μs** | **13.97 μs** |  **10,878 B** |  **1.9684** |       **-** |       **-** |   **16488 B** |
+| PooledRandomAccess | 16384  | 13.48 μs | 0.044 μs | 0.066 μs | 13.36 μs | 13.69 μs | 13.56 μs |  17,045 B |       - |       - |       - |      80 B |
+| **ReadAllBytes**       | **262144** | **77.01 μs** | **0.408 μs** | **0.572 μs** | **75.92 μs** | **78.29 μs** | **77.78 μs** |   **9,908 B** | **83.2520** | **83.2520** | **83.2520** |  **262375 B** |
+| PooledRandomAccess | 262144 | 18.60 μs | 0.178 μs | 0.250 μs | 18.07 μs | 19.00 μs | 18.89 μs |  17,045 B |       - |       - |       - |      80 B |
+
+### SmallFileReadBenchmark, Zen 5c
+
+```
+
+BenchmarkDotNet v0.16.0-preview.2, Windows 11 (10.0.26300.10253)
+AMD Ryzen AI 9 HX 370 w/ Radeon 890M 2.00GHz, 1 CPU, 24 logical and 12 physical cores
+Memory: 111.62 GB Total, 86.88 GB Available
+.NET SDK 11.0.101
+  [Host]              : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+  MediumRun-.NET 11.0 : .NET 11.0.1 (11.0.1, 11.0.126.57004), X64 RyuJIT x86-64-v4
+
+Job=MediumRun-.NET 11.0  Affinity=111111111111111100000000  Runtime=.NET 11.0  
+IterationCount=15  LaunchCount=2  WarmupCount=10  
+
+```
+| Method             | Size   | Mean      | Error    | StdDev   | Min       | Max       | P90       | Code Size | Gen0    | Gen1    | Gen2    | Allocated |
+|------------------- |------- |----------:|---------:|---------:|----------:|----------:|----------:|----------:|--------:|--------:|--------:|----------:|
+| **ReadAllBytes**       | **1024**   |  **20.67 μs** | **0.051 μs** | **0.073 μs** |  **20.57 μs** |  **20.83 μs** |  **20.76 μs** |   **9,457 B** |  **0.1221** |       **-** |       **-** |    **1128 B** |
+| PooledRandomAccess | 1024   |  20.55 μs | 0.063 μs | 0.091 μs |  20.33 μs |  20.70 μs |  20.67 μs |  16,871 B |       - |       - |       - |      80 B |
+| **ReadAllBytes**       | **16384**  |  **22.20 μs** | **0.065 μs** | **0.095 μs** |  **21.90 μs** |  **22.39 μs** |  **22.30 μs** |   **9,384 B** |  **1.9531** |       **-** |       **-** |   **16488 B** |
+| PooledRandomAccess | 16384  |  20.91 μs | 0.086 μs | 0.120 μs |  20.68 μs |  21.19 μs |  21.06 μs |  17,130 B |       - |       - |       - |      80 B |
+| **ReadAllBytes**       | **262144** | **113.17 μs** | **1.006 μs** | **1.474 μs** | **110.41 μs** | **115.94 μs** | **115.19 μs** |   **9,928 B** | **83.2520** | **83.2520** | **83.2520** |  **262375 B** |
+| PooledRandomAccess | 262144 |  28.58 μs | 0.243 μs | 0.341 μs |  27.75 μs |  29.00 μs |  28.86 μs |  17,264 B |       - |       - |       - |      80 B |
+
 ## ReadAllBytes and pool + RandomAccess, second and third runs (2026-12-24, HX 370)
 
 - Verdict: **pool + `RandomAccess.Read` is faster than `ReadAllBytes` from 1 KB** - separated in the same direction in both

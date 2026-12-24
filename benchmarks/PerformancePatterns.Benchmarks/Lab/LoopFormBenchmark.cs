@@ -312,3 +312,139 @@ public class LoopFormStructBenchmark
         public long G;
     }
 }
+
+[Config(typeof(BenchmarkConfig))]
+[MediumRunJob(RuntimeMoniker.Net11_0)]
+public class LoopFormCaptureBenchmark
+{
+    private const int ChunkLength = 1024;
+
+    private int chunkStart;
+
+    private int chunkEnd;
+
+    private Func<int, int, int> sumCaptured = default!;
+
+    private Func<int, int, int> sumLocalCopy = default!;
+
+    private Func<int, int, int> sumSpan = default!;
+
+    private Func<int, int, int> copyCaptured = default!;
+
+    private Func<int, int, int> copyLocalCopy = default!;
+
+    private Func<int, int, int> copySpan = default!;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        chunkStart = ChunkLength;
+        chunkEnd = ChunkLength * 2;
+        var source = Enumerable.Range(0, ChunkLength * 4).ToArray();
+        sumCaptured = CreateSumCaptured(source);
+        sumLocalCopy = CreateSumLocalCopy(source);
+        sumSpan = CreateSumSpan(source);
+        copyCaptured = CreateCopyCaptured(source, new int[source.Length]);
+        copyLocalCopy = CreateCopyLocalCopy(source, new int[source.Length]);
+        copySpan = CreateCopySpan(source, new int[source.Length]);
+    }
+
+    [Benchmark(Baseline = true)]
+    public int SumCaptured() => sumCaptured(chunkStart, chunkEnd);
+
+    [Benchmark]
+    public int SumLocalCopy() => sumLocalCopy(chunkStart, chunkEnd);
+
+    [Benchmark]
+    public int SumSpan() => sumSpan(chunkStart, chunkEnd);
+
+    [Benchmark]
+    public int CopyCaptured() => copyCaptured(chunkStart, chunkEnd);
+
+    [Benchmark]
+    public int CopyLocalCopy() => copyLocalCopy(chunkStart, chunkEnd);
+
+    [Benchmark]
+    public int CopySpan() => copySpan(chunkStart, chunkEnd);
+
+    public static void Verify()
+    {
+        var benchmark = new LoopFormCaptureBenchmark();
+        benchmark.Setup();
+        const int expectedSum = ((ChunkLength * 3) - 1) * ChunkLength / 2;
+        const int expectedCopy = ((ChunkLength * 2) - 1) * 3;
+        if ((benchmark.SumCaptured() != expectedSum) || (benchmark.SumLocalCopy() != expectedSum) || (benchmark.SumSpan() != expectedSum) ||
+            (benchmark.CopyCaptured() != expectedCopy) || (benchmark.CopyLocalCopy() != expectedCopy) || (benchmark.CopySpan() != expectedCopy))
+        {
+            throw new InvalidOperationException("Verify failed. LoopFormCapture");
+        }
+    }
+
+    private static Func<int, int, int> CreateSumCaptured(int[] source) => (start, end) =>
+    {
+        var total = 0;
+        for (var i = start; i < end; i++)
+        {
+            total += source[i];
+        }
+
+        return total;
+    };
+
+    private static Func<int, int, int> CreateSumLocalCopy(int[] source) => (start, end) =>
+    {
+        var local = source;
+        var total = 0;
+        for (var i = start; i < end; i++)
+        {
+            total += local[i];
+        }
+
+        return total;
+    };
+
+    private static Func<int, int, int> CreateSumSpan(int[] source) => (start, end) =>
+    {
+        var total = 0;
+        foreach (var value in source.AsSpan(start, end - start))
+        {
+            total += value;
+        }
+
+        return total;
+    };
+
+    private static Func<int, int, int> CreateCopyCaptured(int[] source, int[] destination) => (start, end) =>
+    {
+        for (var i = start; i < end; i++)
+        {
+            destination[i] = source[i] * 3;
+        }
+
+        return destination[end - 1];
+    };
+
+    private static Func<int, int, int> CreateCopyLocalCopy(int[] source, int[] destination) => (start, end) =>
+    {
+        var input = source;
+        var output = destination;
+        for (var i = start; i < end; i++)
+        {
+            output[i] = input[i] * 3;
+        }
+
+        return output[end - 1];
+    };
+
+    private static Func<int, int, int> CreateCopySpan(int[] source, int[] destination) => (start, end) =>
+    {
+        var input = source.AsSpan(start, end - start);
+        var output = destination.AsSpan(start, end - start);
+        for (var i = 0; i < input.Length; i++)
+        {
+            output[i] = input[i] * 3;
+        }
+
+        return output[^1];
+    };
+}
